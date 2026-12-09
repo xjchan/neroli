@@ -1,0 +1,39 @@
+#!/bin/sh
+# Build the Vulkan libretro core from output/vulkan-feasibility/peel-build/core-src
+# with the copied aarch64 toolchain, and install it as deploy/lib/azahar_vk.so.
+#
+# The core source carries patches/0001 (64 MiB upload buffer).  The host CMake
+# and its libraries are the copy under output/vulkan-feasibility/hostroot;
+# CMAKE and HOST_LIBS can point at another one.  The toolchain file is
+# output/vulkan-feasibility/aarch64-workspace.cmake; everything the build reads
+# is inside this workspace.
+#
+#   scripts/build-core.sh          # about 13 minutes with JOBS=12
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+SRC=$ROOT/output/vulkan-feasibility/peel-build/core-src
+BUILD=${BUILD:-$ROOT/build/core}
+CMAKE=${CMAKE:-$ROOT/output/vulkan-feasibility/hostroot/usr/bin/cmake}
+HOST_LIBS=${HOST_LIBS:-$ROOT/output/vulkan-feasibility/hostroot/usr/lib}
+TOOLCHAIN=$ROOT/output/vulkan-feasibility/aarch64-workspace.cmake
+JOBS=${JOBS:-12}
+[ -x "$CMAKE" ] || { echo "cmake not found: set CMAKE" >&2; exit 1; }
+[ -f "$TOOLCHAIN" ] || { echo "toolchain file missing: $TOOLCHAIN" >&2; exit 1; }
+mkdir -p "$BUILD"
+LD_LIBRARY_PATH=$HOST_LIBS "$CMAKE" -G Ninja -S "$SRC" -B "$BUILD" \
+    -DCMAKE_TOOLCHAIN_FILE=$TOOLCHAIN \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_FLAGS=-mcpu=cortex-a55 -DCMAKE_CXX_FLAGS=-mcpu=cortex-a55 \
+    -DENABLE_ASM=ON -DENABLE_BUILTIN_KEYBLOB=OFF -DENABLE_CCACHE=OFF -DENABLE_CTEST=OFF \
+    -DENABLE_CUBEB=OFF -DENABLE_DEVELOPER_OPTIONS=OFF -DENABLE_DISCORD_RPC=OFF -DENABLE_FFMPEG=OFF \
+    -DENABLE_FREECAM=OFF -DENABLE_GDBSTUB=OFF -DENABLE_LIBRETRO=ON -DENABLE_LIBUSB=OFF -DENABLE_LTO=OFF \
+    -DENABLE_MICROPROFILE=OFF -DENABLE_NATIVE_OPTIMIZATION=OFF -DENABLE_NC=OFF -DENABLE_OPENAL=OFF \
+    -DENABLE_OPENGL=ON -DENABLE_PROFILING=OFF -DENABLE_QT=OFF -DENABLE_QT_TRANSLATION=ON \
+    -DENABLE_QT_UPDATE_CHECKER=OFF -DENABLE_ROOM=OFF -DENABLE_ROOM_STANDALONE=OFF -DENABLE_SCRIPTING=OFF \
+    -DENABLE_SDL2=OFF -DENABLE_SOFTWARE_RENDERER=ON -DENABLE_SSE42=ON -DENABLE_TESTS=OFF \
+    -DENABLE_VULKAN=ON -DENABLE_WEB_SERVICE=OFF -DLIBRETRO_GLES=ON \
+    -DSHADER_CACHE_VERSION_PIN=b82e1fb660199119d9179f90487cd2f9 \
+    -DUSE_SYSTEM_VULKAN_HEADERS=OFF -DENABLE_SPIRV=ON -DENABLE_OPT=ON -DENABLE_PCH=ON \
+    -DENABLE_EXCEPTIONS=OFF -DENABLE_RTTI=OFF
+LD_LIBRARY_PATH=$HOST_LIBS ninja -C "$BUILD" -j"$JOBS" azahar_libretro
+cp "$BUILD/bin/Release/azahar_libretro.so" "$ROOT/output/vulkan-feasibility/deploy/lib/azahar_vk.so"
+echo "built $BUILD/bin/Release/azahar_libretro.so -> deploy/lib/azahar_vk.so"

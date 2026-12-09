@@ -1,0 +1,49 @@
+{
+  "id": "azahar",
+  "name": "Azahar",
+  "tile": "Azahar",
+  "kind": "app",
+  "developer": "BananaOS",
+  "genre": "Emulator",
+  "players": "1",
+  "releasedate": "20261209T000000",
+  "accent": "#2f6f9f",
+  "summary": "Nintendo 3DS games on both screens through the Mali Vulkan driver the RG DS's EasyCast brings.",
+  "description": "A 3DS emulator built on Azahar with its Vulkan renderer: the game runs on the top screen with the touch screen below, through ARM's Mali Vulkan driver instead of the system's Panfrost. Put games in roms/3ds on the card. While a game runs the app takes the GPU away from Panfrost and gives it back when you quit; the Mali driver is the one EasyCast installs (or the app can carry its own), and after a BananaOS update that changes the kernel the app refuses to start until it gets a new one. Saves and settings stay in banana/azahar/userdata, also when the app is removed. Made for BananaOS; the Mali driver is ARM's own and is not redistributed with this package.",
+  "icon": "apps/azahar/icon.png",
+  "screenshots": [
+    "apps/azahar/screen.png"
+  ],
+  "devices": [
+    "rgds",
+    "rgds-plus"
+  ],
+  "requires": {
+    "bananaos": "0.6.0"
+  },
+  "package": {
+    "root": ".",
+    "dest": "/storage/banana/azahar",
+    "check": "current",
+    "keep": [
+      "userdata"
+    ],
+    "version_file": "current",
+    "version_match": "([0-9][0-9.]*)",
+    "setup": [
+      "python3",
+      "{package}/runtime/{version}/azahar_update.py",
+      "--setup",
+      "{package}",
+      "--dest",
+      "{dest}"
+    ],
+    "setup_env": {}
+  },
+  "menu": {
+    "system": "azahar",
+    "folder": "/storage/.config/rocknixds/apps/azahar",
+    "entry": "Azahar.sh",
+    "ports": false
+  }
+}

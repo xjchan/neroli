@@ -1,0 +1,72 @@
+#!/bin/sh
+# Build the app's release package: dist/azahar-<version>-bananaos-aarch64.tar.gz.
+#
+# The package has no top folder (the Store's "root": "."): the app's own
+# installer (runtime/<version>/azahar_update.py --setup) puts it in place.
+#
+#   scripts/make-package.sh [--with-driver]
+#
+# --with-driver bundles EasyCast's Mali kernel module and libmali ICD (ARM's
+# EULA applies, so it is for testing only; without it the app borrows the
+# driver from an installed EasyCast).
+set -eu
+
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+VERSION=$(cat "$ROOT/app/runtime/VERSION")
+BUILD=${BUILD:-$ROOT/build}
+CORE=${CORE:-$ROOT/output/vulkan-feasibility/deploy/lib/azahar_vk.so}
+DRIVER=${DRIVER:-$ROOT/output/vendor-gpu/easycast/runtime/0.3.1}
+WITH_DRIVER=
+for arg in "$@"; do
+    case "$arg" in
+    --with-driver) WITH_DRIVER=1 ;;
+    *) echo "usage: $0 [--with-driver]" >&2; exit 2 ;;
+    esac
+done
+
+[ -x "$BUILD/vk_kms" ] || sh "$ROOT/scripts/build-native.sh"
+[ -f "$CORE" ] || { echo "core missing: $CORE" >&2; exit 1; }
+[ -x "$ROOT/app/runtime/run.py" ] || chmod +x "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/azahar_update.py"
+
+STAGE="$ROOT/dist/azahar-$VERSION"
+rm -rf "$STAGE"
+mkdir -p "$STAGE/runtime/$VERSION/assets"
+cp "$ROOT/app/runtime/VERSION" "$STAGE/VERSION"
+cp "$ROOT/app/runtime/VERSION" "$STAGE/runtime/$VERSION/VERSION"
+cp "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/compat.py" \
+   "$ROOT/app/runtime/azahar_update.py" "$STAGE/runtime/$VERSION/"
+cp "$ROOT/app/runtime/assets/icon.png" "$ROOT/app/runtime/assets/screen.png" \
+   "$STAGE/runtime/$VERSION/assets/"
+cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/vk_kms"
+cp "$CORE" "$STAGE/runtime/$VERSION/azahar_vk.so"
+
+# The GPL/LGPL and other notices travel with the binary; the full texts are in
+# the package too, not only in the source archive.
+cp "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
+cp "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/runtime/$VERSION/"
+mkdir -p "$STAGE/runtime/$VERSION/licenses"
+cp -R "$ROOT/LICENSES/." "$STAGE/runtime/$VERSION/licenses/"
+printf '%s\n' \
+    "Corresponding source for this build:" \
+    "  dist/azahar-$VERSION-source.tar.gz" \
+    "(made by scripts/make-source-package.sh; keep it next to this package)." \
+    "The GPL/LGPL components are listed in THIRD_PARTY_NOTICES.md." \
+    > "$STAGE/runtime/$VERSION/SOURCE_OFFER.txt"
+cp "$STAGE/runtime/$VERSION/SOURCE_OFFER.txt" "$STAGE/"
+
+if [ -n "$WITH_DRIVER" ]; then
+    [ -f "$DRIVER/mali_kbase.ko" ] || { echo "driver missing: $DRIVER" >&2; exit 1; }
+    cp "$DRIVER/mali_kbase.ko" "$STAGE/"
+    mkdir -p "$STAGE/lib"
+    for lib in mali.json libvulkan.so.1 libMaliVulkan.so.1 libmali.so.1 libmali-hook.so.1 \
+               libEGL.so.1 libgbm.so.1 libGLESv1_CM.so.1 libGLESv2.so.2; do
+        [ -f "$DRIVER/lib/$lib" ] && cp "$DRIVER/lib/$lib" "$STAGE/lib/"
+    done
+fi
+
+TAR="$ROOT/dist/azahar-$VERSION-bananaos-aarch64.tar.gz"
+tar -C "$STAGE" -czf "$TAR" .
+(cd "$ROOT/dist" && sha256sum "$(basename "$TAR")" > "$(basename "$TAR").sha256")
+echo "package: $TAR"
+ls -l "$TAR"
+tar -tzf "$TAR" | sed -n 1,20p
