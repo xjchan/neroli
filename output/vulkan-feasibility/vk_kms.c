@@ -44,7 +44,7 @@ static int g_vulkan;
 static void log_cb(enum retro_log_level level, const char *fmt, ...) {
     /* The core logs every HLE call at Debug: a few hundred KB a second written
      * to the card.  Keep Info and above for the app, Debug only for debugging. */
-    if (level == RETRO_LOG_DEBUG && !getenv("AZAHAR_DEBUG_LOG")) return;
+    if (level == RETRO_LOG_DEBUG && !getenv("NEROLI_DEBUG_LOG")) return;
     va_list ap;
     va_start(ap, fmt);
     fprintf(stderr, "[%d] ", level);
@@ -828,7 +828,7 @@ static bool create_device_full(void) {
 
 /* ---- app settings --------------------------------------------------------- */
 /*
- * userdata/config/azahar.conf (AZAHAR_CONFIG), "key = value" per line.  The
+ * userdata/config/neroli.conf (NEROLI_CONFIG), "key = value" per line.  The
  * citra_* keys are the core's libretro variables (served by GET_VARIABLE; a
  * change sets GET_VARIABLE_UPDATE so the core re-reads them); app_* are the
  * frontend's own.  Select+Start opens the menu in a game, Start in the picker.
@@ -956,7 +956,7 @@ static const struct tr_pair g_tr[] = {
     {"当前进度不会保存", "The current progress will not be saved"},
     {"槽位 %d 的存档会被替换", "The save in slot %d will be replaced"},
     {"退出", "Quit"}, {"重启", "Restart"}, {"覆盖", "Overwrite"}, {"取消", "Cancel"},
-    {"AZAHAR 设置", "AZAHAR SETTINGS"},
+    {"NEROLI 设置", "NEROLI SETTINGS"},
     {"上下选择   左右修改   B 保存退出", "UP/DOWN choose   LEFT/RIGHT change   B save & close"},
 };
 
@@ -995,8 +995,8 @@ static void option_set(int i, int value) {
 }
 
 static const char *config_path(void) {
-    const char *path = getenv("AZAHAR_CONFIG");
-    return (path && *path) ? path : "azahar.conf";
+    const char *path = getenv("NEROLI_CONFIG");
+    return (path && *path) ? path : "neroli.conf";
 }
 
 static char *trim_ws(char *text) {
@@ -1045,7 +1045,7 @@ static void config_save(void) {
         fprintf(stderr, "SETTINGS: cannot write %s: %s\n", path, strerror(errno));
         return;
     }
-    fprintf(f, "# Azahar app settings.  citra_* are the core's libretro variables;\n"
+    fprintf(f, "# Neroli app settings.  citra_* are the core's libretro variables;\n"
                "# app_* are the frontend's own.  Written by the in-game menu.\n");
     for (int i = 0; i < SETTING_TOTAL; i++)
         fprintf(f, "%s = %s\n", g_settings[i].key, g_settings[i].values[g_settings[i].value]);
@@ -1055,7 +1055,7 @@ static void config_save(void) {
 }
 static void lang_load(void) {
     char code[32] = "";
-    const char *env = getenv("AZAHAR_LANG");
+    const char *env = getenv("NEROLI_LANG");
     if (env && *env) {
         snprintf(code, sizeof(code), "%s", env);
     } else {
@@ -1082,10 +1082,10 @@ static void lang_load(void) {
 static bool env_cb(unsigned cmd, void *data) {
     switch (cmd) {
     case RETRO_ENVIRONMENT_GET_SYSTEM_DIRECTORY:
-        *(const char **)data = getenv("AZAHAR_SYSTEM") ? getenv("AZAHAR_SYSTEM") : "/data/peel/system";
+        *(const char **)data = getenv("NEROLI_SYSTEM") ? getenv("NEROLI_SYSTEM") : "/data/peel/system";
         return true;
     case RETRO_ENVIRONMENT_GET_SAVE_DIRECTORY:
-        *(const char **)data = getenv("AZAHAR_SAVE") ? getenv("AZAHAR_SAVE") : "/data/peel/save";
+        *(const char **)data = getenv("NEROLI_SAVE") ? getenv("NEROLI_SAVE") : "/data/peel/save";
         return true;
     case RETRO_ENVIRONMENT_SET_PIXEL_FORMAT: return true;
     case RETRO_ENVIRONMENT_SET_GEOMETRY: {
@@ -1285,7 +1285,7 @@ static int ax_min = -32768, ax_max = 32767, ay_min = -32768, ay_max = 32767;
 static int arx_min = -32768, arx_max = 32767, ary_min = -32768, ary_max = 32767;
 
 /* The bottom panel's touchscreen (Goodix on fe5e0000.i2c: /dev/input/event2 on
- * the RG DS; AZAHAR_TOUCH is BANANA_TOUCH, VK_KMS_TOUCH forces a node).  The
+ * the RG DS; NEROLI_TOUCH is BANANA_TOUCH, VK_KMS_TOUCH forces a node).  The
  * core reads RETRO_DEVICE_POINTER; the bottom screen fills the bottom panel. */
 static int touch_fd = -1;
 static int touch_down;
@@ -1332,7 +1332,7 @@ static void touch_pointer_update(void) {
 
 static void touch_open(void) {
     const char *want = getenv("VK_KMS_TOUCH");
-    const char *frag = getenv("AZAHAR_TOUCH");
+    const char *frag = getenv("NEROLI_TOUCH");
     if (!frag || !*frag) frag = "fe5e0000";
     char node[32] = "", fallback[32] = "";
     for (int i = 0; i < 32; i++) {
@@ -1849,7 +1849,7 @@ static void pick_draw(int sel, int *top) {
     if (sel >= *top + visible) *top = sel - visible + 1;
     pick_fill(pick_rgb(0x19, 0x18, 0x20));
     pick_rect(0, 0, (int)pick_w, 58, pick_rgb(0x17, 0x16, 0x1c));
-    pick_text_utf8_center(10, 2, pick_rgb(0xff, 0xe6, 0x8a), "AZAHAR");
+    pick_text_utf8_center(10, 2, pick_rgb(0xff, 0xe6, 0x8a), "NEROLI");
     if (!pick_count) {
         pick_text_small_center(200, pick_rgb(0xff, 0xe6, 0x8a), Tr("roms/3ds 里没有游戏"));
         pick_text_small_center(226, pick_rgb(0xa9, 0xc3, 0xc2),
@@ -2181,7 +2181,7 @@ static void state_move_legacy(const char *base, const char *dir) {
 }
 
 static void state_dir_init(const char *rom) {
-    const char *base = getenv("AZAHAR_STATES");
+    const char *base = getenv("NEROLI_STATES");
     if (!base || !*base) base = "states";
     mkdir(base, 0755);
     char safe[80];
@@ -2205,7 +2205,7 @@ static void state_dir_init(const char *rom) {
 static void slot_path(int n, const char *ext, char *out, size_t sz) {
     const char *dir = g_state_dir;
     if (!dir[0]) {
-        dir = getenv("AZAHAR_STATES");
+        dir = getenv("NEROLI_STATES");
         if (!dir || !*dir) dir = "states";
     }
     snprintf(out, sz, "%s/slot%d.%s", dir, n + 1, ext);
@@ -2472,7 +2472,7 @@ static uint64_t qm_t0;
 static int qm_last_slot;
 
 static void qm_game_title(void) {
-    const char *g = getenv("AZAHAR_GAME");
+    const char *g = getenv("NEROLI_GAME");
     if (!g || !*g) g = "Nintendo 3DS";
     const char *base = strrchr(g, '/');
     base = base ? base + 1 : g;
@@ -2982,7 +2982,7 @@ static void settings_draw(int sel) {
     }
     t_dots(0, 0, (int)pick_w, (int)pick_h, T_BG, T_DOT);
     pick_rect(0, 0, (int)pick_w, 54, T_DARK);
-    pick_text_utf8_center(6, 2, T_CYAN, Tr("AZAHAR 设置"));
+    pick_text_utf8_center(6, 2, T_CYAN, Tr("NEROLI 设置"));
     int y = y0, end = top;
     for (int i = top; i < SETTING_TOTAL; i++) {
         if (i == 0 || g_settings[i].section != g_settings[i - 1].section) {
@@ -3274,7 +3274,7 @@ int main(int argc, char **argv) {
     }
     if (!rom) rom = "/data/roms/3ds/mario land.dec.3ds";
     state_dir_init(rom);
-    const char *core_path = getenv("AZAHAR_CORE");
+    const char *core_path = getenv("NEROLI_CORE");
     if (!core_path) core_path = "/usr/lib/peel/azahar_libretro.so";
     void *core = dlopen(core_path, RTLD_NOW | RTLD_LOCAL);
     if (!core) { fprintf(stderr, "dlopen %s: %s\n", core_path, dlerror()); return 1; }

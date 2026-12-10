@@ -1,4 +1,4 @@
-"""Hardware compatibility check for the Azahar app.
+"""Hardware compatibility check for the Neroli app.
 
 The one rule that matters is that EasyCast's Mali kernel module (`mali_kbase.ko`)
 was built for exactly the running kernel: its `vermagic` must name `uname -r`,

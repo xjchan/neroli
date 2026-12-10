@@ -26,7 +26,7 @@ text), not this screen.
 - **In the picker** (the tile with no game): **Start** opens it, B goes back,
   A starts the chosen game.
 - UP/DOWN choose a row, LEFT/RIGHT (or A) change the value, **B saves and
-  closes**.  The file is `userdata/config/azahar.conf` (AZAHAR_CONFIG), one
+  closes**.  The file is `userdata/config/neroli.conf` (NEROLI_CONFIG), one
   `key = value` per line.
 
 The quick menu uses the core's libretro save states, eight per game; the picture is
@@ -35,7 +35,7 @@ same as BananaOS's F) is the menu key; R is left to the game.
 
 The app's own menu follows BananaOS's system language (`language` in
 `/data/banana/settings.conf`: `zh-cn`/`zh-*` → Chinese, otherwise English;
-`AZAHAR_LANG` overrides it).  The `Language` row sets `citra_language_value`
+`NEROLI_LANG` overrides it).  The `Language` row sets `citra_language_value`
 for the emulated 3DS; games read
 it when they start, so quit and relaunch a game after changing it.  The app's
 own screen stays Chinese.
@@ -65,7 +65,7 @@ and apply at once.
 | `app_stretch` | `off`, `on` | `off` |
 | `app_show_fps` | `off`, `on` | `off` |
 
-Touch: the bottom panel's touchscreen (Goodix on `fe5e0000.i2c`; `AZAHAR_TOUCH`
+Touch: the bottom panel's touchscreen (Goodix on `fe5e0000.i2c`; `NEROLI_TOUCH`
 is `BANANA_TOUCH`, and `VK_KMS_TOUCH` overrides the node) is read as
 `RETRO_DEVICE_POINTER` and mapped onto the bottom screen (320x240 at 40,240 of
 the core's 400x480 frame).  The core's touch cursor (a small crosshair) follows

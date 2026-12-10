@@ -1,13 +1,14 @@
 # Status
 
 As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
-7.2.7-banana, Anbernic RG DS.
+7.2.7-banana, Anbernic RG DS.  The app is **Neroli**; the emulator core it
+loads is **Azahar**.
 
 ## Done
 
 - Driver: EasyCast 0.3.1's `mali_kbase.ko` probes `/dev/mali0`; the Mali ICD
   reports `Mali-G52 29.1.0`, Vulkan 1.3.303.
-- Display: `vk_kms` renders the Azahar core on **both panels** through the Mali
+- Display: `neroli` (source `vk_kms.c`) renders the Azahar core on **both panels** through the Mali
   ICD, at 93–110 FPS (600 frames in 5.4–6.5 s; GPU work 2–4 ms a frame).  The
   frames were dumped from the scanout buffers and checked: top screen
   letterboxed on DSI-2, bottom screen on DSI-1, correct colours
@@ -25,9 +26,9 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
   the hang reported in the first round did not reproduce (three probes, and
   every later run).
 - Package: `scripts/make-package.sh` builds
-  `dist/azahar-0.1.0-bananaos-aarch64.tar.gz`; `azahar_update.py --setup`
-  installs it into `/data/banana/azahar` and writes the tile
-  `/data/store/tiles/azahar`.  The launcher refuses a module built for another
+  `dist/neroli-0.1.0-bananaos-aarch64.tar.gz`; `neroli_update.py --setup`
+  installs it into `/data/banana/neroli` and writes the tile
+  `/data/store/tiles`.  The launcher refuses a module built for another
   kernel (exit 1, no module touched).
 - The tile starts the app with no game and shows a two-panel VK picker listing
   `roms/3ds`; A starts the selected game.
@@ -36,12 +37,12 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
   or a signal, and then shuts the core down cleanly.  Tested with the virtual
   pad: 404 frames, Menu at ~13 s, `Shutdown OK`, exit 0, Panfrost restored.
 - The 3DS shelf now starts the app: the installer writes
-  `/data/banana/systems.conf` with `[3ds] run = /data/banana/azahar/azahar-3ds
-  %ROM%` and the launcher `/data/banana/azahar/azahar-3ds`.  The merged
+  `/data/banana/systems.conf` with `[3ds] run = /data/banana/neroli/neroli-3ds
+  %ROM%` and the launcher `/data/banana/neroli/neroli-3ds`.  The merged
   `/run/banana/systems.conf` keeps the image's other `[3ds]` keys.  A game
   launched through that path ran with the migrated save directory and exited
   cleanly.  Peel is no longer used; its files and `/data/peel` stay (revert with
-  `azahar_update.py --revert-3ds`).
+  `neroli_update.py --revert-3ds`).
 - Peel's saves and system files were copied once into
   `userdata/{save,system}` (no-clobber, marker `.peel-migrated`; 19 new files).
 
@@ -69,7 +70,7 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
   frames in 30.9 s (58.2 FPS), frames over 33 ms: 15 (0.8 %), over 50 ms: 6;
   the same run before the change was 44.4 FPS with 179/600 over 33 ms.
 - The core's Debug log writes (hundreds of KB a second to the card, thousands
-  of write syscalls) are filtered out unless `AZAHAR_DEBUG_LOG` is set: a run's
+  of write syscalls) are filtered out unless `NEROLI_DEBUG_LOG` is set: a run's
   frontend log went from 712 KB to ~23 KB.
 - The frame loop no longer calls an extra `vkDeviceWaitIdle` per frame (the
   core already waited on its GPU tick).
@@ -77,7 +78,7 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
 - Settings: an in-app screen (BananaDS-style: pause, draw both panels, read the
   pad) opens with Select+Start in a game and Start in the picker; it edits the
   core's libretro variables and the app's screen swap/stretch, saves to
-  `userdata/config/azahar.conf`, and answers `GET_VARIABLE_UPDATE` so the core
+  `userdata/config/neroli.conf`, and answers `GET_VARIABLE_UPDATE` so the core
   re-reads them.  Tested on the device: the screen renders, values change, the
   file is written, the game resumes; picker Start → settings → A → game works.
   The core's SGSR upscaling is left out (it changes the presented layout, which
@@ -123,9 +124,9 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
   picker got the same palette.
 
 - i18n: the menu/picker/settings follow BananaOS's `language` (zh-cn → Chinese,
-  everything else → English); `AZAHAR_LANG` overrides it for tests.  Verified
+  everything else → English); `NEROLI_LANG` overrides it for tests.  Verified
   on the device: "UI: language zh-cn (zh)" with the system file and the English
-  screens (menu, top, quick settings, settings list) with `AZAHAR_LANG=en`.
+  screens (menu, top, quick settings, settings list) with `NEROLI_LANG=en`.
 
 - Menu presentation: the in-game quick menu and the settings screen are
   double-buffered; cursor/page changes use **vsync page flips** between the
@@ -139,7 +140,7 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
 
 - Lock: the launcher's stale-lock check used only /proc/<pid>; a lingering
   /proc entry (or a reused PID) blocked every launch with "already running".
-  It now ignores zombies and requires the command line to be run.py/vk_kms.
+  It now ignores zombies and requires the command line to be run.py/neroli.
 
 - Touch in the menus: the bottom panel's touchscreen taps the quick menu's
   tiles/slots/bars/settings rows/the dialogs' buttons, and the settings screen's
@@ -150,7 +151,7 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
   (readable on bright game content).  The 36 px version was too large.
 - Audio: a dedicated audio thread (SCHED_FIFO 10) feeds an 8192-frame ring,
   resamples with a slowly corrected ratio (clamped 0.996..1.004) and writes
-  ALSA (32728 Hz, 60 ms, blocking).  AZAHAR_AUDIO_DEBUG showed the core's
+  ALSA (32728 Hz, 60 ms, blocking).  NEROLI_AUDIO_DEBUG showed the core's
   production is correct: 204 audio frames/s = 32.6 k samples/s.  The earlier
   "5% short" was the boot window before the audio device opens, not the core.
   The only xruns left are at the game's loading: 0.16 s, 3.07 s, 3.35 s
@@ -168,7 +169,7 @@ As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
 - Minimal GPU port (old core + RF `vk_texture_runtime`) fails on the missing
   `vk_image_memory.h`; the texture codec is coupled to the RF's whole renderer
   layer, so it would be a GPU-layer rewrite.  Not pursued.
-- RF fixes kept in its tree: teardown skip (`AZAHAR_SKIP_VK_TEARDOWN`, default in
+- RF fixes kept in its tree: teardown skip (`NEROLI_SKIP_VK_TEARDOWN`, default in
   run.py), `WriteOutput` bounds + `output_bank{0}`. See `docs/performance.md`.
 
 ## Open

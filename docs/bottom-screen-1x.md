@@ -13,7 +13,7 @@ factor, and let the two be set separately.  Games whose bottom screen is mostly
 - App: the settings screen shows two rows, `分辨率(上)` / `分辨率(下)`
   (`Resolution (top)` / `Resolution (bottom)`) in the Display section.  The
   rows write `citra_resolution_factor` and `citra_bottom_resolution_factor` to
-  `userdata/config/azahar.conf`, and a change is applied without restarting
+  `userdata/config/neroli.conf`, and a change is applied without restarting
   the game.
 - `RendererBase::GetBottomResolutionScaleFactor()` returns the bottom factor,
   or the top factor when the bottom setting is `0` or the renderer is not
@@ -65,10 +65,10 @@ were added.
 ## Validation
 
 Built with `scripts/build-core.sh` and `scripts/build-native.sh`, installed in
-`/data/azahar-test` on the RG DS (Mali driver, 400x480, `citra_texture_filter
+`/data/neroli-test` on the RG DS (Mali driver, 400x480, `citra_texture_filter
 = none`).  The core logs `Screens in 300 VBlanks: top ...x, bottom ...x;
 rendered at the top screen's scale ... times, at the bottom screen's ...`
-when the two scales differ; `AZAHAR_BOTTOM_DEBUG=1` additionally logs every
+when the two scales differ; `NEROLI_BOTTOM_DEBUG=1` additionally logs every
 picture copied into a screen's display buffer.
 
 Mario 3D Land title screen, 900 frames (the last 300-VBlank window is quoted;

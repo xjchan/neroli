@@ -6,7 +6,7 @@ icon NCCH partition and writes its 48x48 (8x8-tiled, RGB565) large icon as
 img/<name>.png, then writes gamelist.xml with the same layout the GBA games
 use (path/name/image).  Pure Python: no PIL needed on the handheld.
 
-    python3 azahar-icons.py [/data/roms/3ds]
+    python3 neroli-icons.py [/data/roms/3ds]
 """
 import os
 import struct

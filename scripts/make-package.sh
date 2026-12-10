@@ -1,8 +1,8 @@
 #!/bin/sh
-# Build the app's release package: dist/azahar-<version>-bananaos-aarch64.tar.gz.
+# Build the app's release package: dist/neroli-<version>-bananaos-aarch64.tar.gz.
 #
 # The package has no top folder (the Store's "root": "."): the app's own
-# installer (runtime/<version>/azahar_update.py --setup) puts it in place.
+# installer (runtime/<version>/neroli_update.py --setup) puts it in place.
 #
 #   scripts/make-package.sh [--with-driver]
 #
@@ -13,8 +13,9 @@ set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(cat "$ROOT/app/runtime/VERSION")
+NAME=${NAME:-neroli}
 BUILD=${BUILD:-$ROOT/build}
-CORE=${CORE:-$ROOT/output/vulkan-feasibility/deploy/lib/azahar_vk.so}
+CORE=${CORE:-$ROOT/output/vulkan-feasibility/deploy/lib/neroli_vk.so}
 DRIVER=${DRIVER:-$ROOT/output/vendor-gpu/easycast/runtime/0.3.1}
 WITH_DRIVER=
 for arg in "$@"; do
@@ -26,19 +27,19 @@ done
 
 [ -x "$BUILD/vk_kms" ] || sh "$ROOT/scripts/build-native.sh"
 [ -f "$CORE" ] || { echo "core missing: $CORE" >&2; exit 1; }
-[ -x "$ROOT/app/runtime/run.py" ] || chmod +x "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/azahar_update.py"
+[ -x "$ROOT/app/runtime/run.py" ] || chmod +x "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/neroli_update.py"
 
-STAGE="$ROOT/dist/azahar-$VERSION"
+STAGE="$ROOT/dist/$NAME-$VERSION"
 rm -rf "$STAGE"
 mkdir -p "$STAGE/runtime/$VERSION/assets"
 cp "$ROOT/app/runtime/VERSION" "$STAGE/VERSION"
 cp "$ROOT/app/runtime/VERSION" "$STAGE/runtime/$VERSION/VERSION"
 cp "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/compat.py" \
-   "$ROOT/app/runtime/azahar_update.py" "$STAGE/runtime/$VERSION/"
+   "$ROOT/app/runtime/neroli_update.py" "$STAGE/runtime/$VERSION/"
 cp "$ROOT/app/runtime/assets/icon.png" "$ROOT/app/runtime/assets/screen.png" \
    "$STAGE/runtime/$VERSION/assets/"
-cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/vk_kms"
-cp "$CORE" "$STAGE/runtime/$VERSION/azahar_vk.so"
+cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/neroli"
+cp "$CORE" "$STAGE/runtime/$VERSION/neroli_vk.so"
 
 # The GPL/LGPL and other notices travel with the binary; the full texts are in
 # the package too, not only in the source archive.
@@ -48,7 +49,7 @@ mkdir -p "$STAGE/runtime/$VERSION/licenses"
 cp -R "$ROOT/LICENSES/." "$STAGE/runtime/$VERSION/licenses/"
 printf '%s\n' \
     "Corresponding source for this build:" \
-    "  dist/azahar-$VERSION-source.tar.gz" \
+    "  dist/$NAME-$VERSION-source.tar.gz" \
     "(made by scripts/make-source-package.sh; keep it next to this package)." \
     "The GPL/LGPL components are listed in THIRD_PARTY_NOTICES.md." \
     > "$STAGE/runtime/$VERSION/SOURCE_OFFER.txt"
@@ -64,9 +65,10 @@ if [ -n "$WITH_DRIVER" ]; then
     done
 fi
 
-TAR="$ROOT/dist/azahar-$VERSION-bananaos-aarch64.tar.gz"
+TAR="$ROOT/dist/$NAME-$VERSION-bananaos-aarch64.tar.gz"
 tar -C "$STAGE" -czf "$TAR" .
 (cd "$ROOT/dist" && sha256sum "$(basename "$TAR")" > "$(basename "$TAR").sha256")
+rm -rf "$STAGE"
 echo "package: $TAR"
 ls -l "$TAR"
 tar -tzf "$TAR" | sed -n 1,20p

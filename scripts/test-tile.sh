@@ -23,8 +23,8 @@ menu_resume() {
     pgrep -f '^/usr/bin/banana-ui' >/dev/null || (nohup banana-ui --panels-on </dev/null >/dev/null 2>&1 &)
 }
 restore() {
-    pkill2 '^python3 /data/banana/azahar'
-    pkill2 '^/data/banana/azahar/runtime'
+    pkill2 '^python3 /data/banana/neroli'
+    pkill2 '^/data/banana/neroli/runtime'
     pkill2 '^/tmp/uinput_pad'
     i=0
     while [ "$i" -lt 20 ] && [ -e /sys/module/mali_kbase ]; do rmmod mali_kbase 2>/dev/null; sleep .25; i=$((i + 1)); done
@@ -34,9 +34,9 @@ restore() {
 }
 trap restore EXIT INT TERM
 
-cp /etc/inittab /tmp/azahar-inittab 2>/dev/null || true
-sed -i 's|^::respawn:/usr/bin/banana-ui-session|#::respawn:/usr/bin/banana-ui-session|' /tmp/azahar-inittab 2>/dev/null || true
-mount --bind /tmp/azahar-inittab /etc/inittab 2>/dev/null && { kill -HUP 1; sleep 1; }
+cp /etc/inittab /tmp/neroli-inittab 2>/dev/null || true
+sed -i 's|^::respawn:/usr/bin/banana-ui-session|#::respawn:/usr/bin/banana-ui-session|' /tmp/neroli-inittab 2>/dev/null || true
+mount --bind /tmp/neroli-inittab /etc/inittab 2>/dev/null && { kill -HUP 1; sleep 1; }
 pkill2 '^/usr/bin/banana-ui'
 sleep 1
 
@@ -45,8 +45,8 @@ rm -f /tmp/pad-node.txt
 i=0
 while [ ! -s /tmp/pad-node.txt ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
 export VK_KMS_INPUT=$(cat /tmp/pad-node.txt 2>/dev/null)
-echo "tile: /data/store/tiles/azahar/Azahar.sh (input $VK_KMS_INPUT)"
-/data/store/tiles/azahar/Azahar.sh &
+echo "tile: /data/store/tiles/Neroli.sh (input $VK_KMS_INPUT)"
+/data/store/tiles/Neroli.sh &
 APP=$!
 i=0
 while [ "$i" -lt "$WAIT" ] && kill -0 "$APP" 2>/dev/null; do sleep 1; i=$((i + 1)); done
@@ -59,10 +59,10 @@ else
 fi
 echo "tile exit=$RC"
 echo "--- run log"
-f=$(ls -t /data/banana/azahar/userdata/logs/run-*.log 2>/dev/null | head -1)
+f=$(ls -t /data/banana/neroli/userdata/logs/run-*.log 2>/dev/null | head -1)
 [ -n "$f" ] && cat "$f"
 echo "--- frontend log"
-f=$(ls -t /data/banana/azahar/userdata/logs/frontend-*.log 2>/dev/null | head -1)
+f=$(ls -t /data/banana/neroli/userdata/logs/frontend-*.log 2>/dev/null | head -1)
 if [ -n "$f" ]; then
     grep -E "KMS:|PICK|AUDIO:|frames=|Loading file|retro_load_game" "$f" | head -20
     echo "($(wc -l < "$f") lines)"

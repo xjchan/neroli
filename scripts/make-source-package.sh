@@ -1,17 +1,18 @@
 #!/bin/sh
-# Build dist/azahar-<version>-source.tar.gz: the corresponding source for the
+# Build dist/neroli-<version>-source.tar.gz: the corresponding source for the
 # GPL/LGPL components shipped in the app package, plus the frontend, app,
 # patches and license notices.
 #
 # The source tree is large (the vendored core externals); the archive is meant
-# to be published next to dist/azahar-<version>-bananaos-aarch64.tar.gz.
+# to be published next to dist/neroli-<version>-bananaos-aarch64.tar.gz.
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(cat "$ROOT/app/runtime/VERSION")
+NAME=${NAME:-neroli}
 CORE=$ROOT/output/vulkan-feasibility/peel-build/core-src
 STAGE=$ROOT/dist/source-$VERSION
-TAR=$ROOT/dist/azahar-$VERSION-source.tar.gz
+TAR=$ROOT/dist/$NAME-$VERSION-source.tar.gz
 
 [ -d "$CORE" ] || { echo "core source missing: $CORE" >&2; exit 1; }
 [ -f "$ROOT/THIRD_PARTY_NOTICES.md" ] || { echo "notices missing" >&2; exit 1; }
@@ -35,7 +36,7 @@ for f in vk_kms.c vktest_vk.c vkprobe.c uinput_pad.c uinput_touch.c \
 done
 cp -R "$ROOT/output/vulkan-feasibility/libretro" "$STAGE/frontend/"
 
-cp -R "$ROOT/app" "$ROOT/scripts" "$ROOT/patches" "$ROOT/docs" \
+cp -R "$ROOT/app" "$ROOT/assets" "$ROOT/scripts" "$ROOT/patches" "$ROOT/docs" "$ROOT/store" \
       "$ROOT/LICENSES" "$STAGE/"
 find "$STAGE" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE" -type f -name '*.pyc' -delete
@@ -43,14 +44,15 @@ cp "$ROOT/README.md" "$ROOT/WORKSPACE.md" "$ROOT/STATUS.md" \
    "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
 
 cat > "$STAGE/README-SOURCE.md" <<EOF
-# Azahar Vulkan app $VERSION - source
+# Neroli $VERSION - source
 
-Corresponding source for \`azahar-$VERSION-bananaos-aarch64.tar.gz\`.
+Corresponding source for \`$NAME-$VERSION-bananaos-aarch64.tar.gz\`.
 
 - \`core/\` - Azahar core source (upstream 249b6c58..., with the patches in
   \`patches/\` already applied).
 - \`frontend/\` - \`vk_kms.c\` and the other frontend sources and glyph tables.
-- \`app/\`, \`scripts/\`, \`patches/\` - launcher, installer, build and packaging
+- \`app/\`, \`assets/\`, \`store/\`, \`scripts/\`, \`patches/\` - launcher, installer,
+  icon sources, Store entry, build and packaging
   scripts, and the core patches.
 - \`THIRD_PARTY_NOTICES.md\`, \`LICENSES/\` - component and license notices.
 

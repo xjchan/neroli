@@ -1,4 +1,4 @@
-# Performance: Azahar app vs Peel
+# Performance: Neroli app vs Peel
 
 Same handheld (RG DS, BananaOS 0.6.0.1, kernel 7.2.7-banana), same game
 (Super Mario 3D Land, 400x480), same clock profile (`banana-perf performance`,
@@ -7,7 +7,7 @@ frontends' own counters.
 
 ## Numbers
 
-| | Peel (GL core, Panfrost) | Azahar app (Vulkan core, Mali) |
+| | Peel (GL core, Panfrost) | Neroli app (Vulkan core, Mali) |
 |---|---|---|
 | Title screen | 59.4 FPS (1749 frames / 30.4 s) | 59.0 FPS (1800 frames / 30.5 s) |
 | World 1-1 (after A, A) | 59.4 FPS (same pad) | 58.9 FPS (1800 frames / 30.5 s) |
@@ -72,7 +72,7 @@ Findings:
   Its crash (out-of-bounds in `ShaderUnit::WriteOutput`, `reg >= 16`) was fixed
   with a bounds check plus `output_bank{0}`.
 - azahar-rf teardown crashed inside `libmali.so.1`; fixed by skipping the Vulkan
-  teardown (`AZAHAR_SKIP_VK_TEARDOWN=1`), now in `run.py` and harmless for the
+  teardown (`NEROLI_SKIP_VK_TEARDOWN=1`), now in `run.py` and harmless for the
   old core.
 - Hybrid (2127.1 renderer + old dynarmic/arm) is not viable: the two dynarmic
   trees are incompatible at the source level (`class Block` redefinition in

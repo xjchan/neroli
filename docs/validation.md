@@ -77,7 +77,7 @@ design it replaced.
 ## Input
 
 A uinput gamepad (`output/vulkan-feasibility/uinput_pad.c`) named
-`azahar-test-pad` was opened through `VK_KMS_INPUT`; A presses appear in the
+`neroli-test-pad` was opened through `VK_KMS_INPUT`; A presses appear in the
 frontend log (`INPUT: code 305 -> down`) and moved the game from the title to
 the level select (`artifacts/input-panel0.png`).  The picker responds to
 UP/DOWN/A/B (`artifacts/kms-picker-4.txt`, `artifacts/picker.png`).
@@ -102,8 +102,8 @@ runs.  With the uinput pad pressing BTN_MODE at 13 s:
 frames=404 time=7.56s avg=53.5fps ...
 KMS: busy=0 timeout=0
 Core <Debug> core/core.cpp:Shutdown:1000: Shutdown OK
-AZ-301 frontend exit status=0
-AZ-210 Panfrost restored
+CV-301 frontend exit status=0
+CV-210 Panfrost restored
 ```
 
 ## Performance and controls (second pass)
@@ -123,7 +123,7 @@ Frame pacing: the page-flip wait used to block the render thread for the whole
 vblank; it now happens at the next frame, after the core has rendered, and the
 extra `vkDeviceWaitIdle` was dropped (the core waits on its own GPU tick).  The
 core's Debug log (the bulk of the SD-card writes) is filtered unless
-`AZAHAR_DEBUG_LOG` is set.
+`NEROLI_DEBUG_LOG` is set.
 
 | | before | after |
 |---|---|---|
@@ -154,28 +154,28 @@ and every KMS run confirm it.  The old hang was not reproduced; see
 ## Package
 
 `sh scripts/make-package.sh` builds
-`dist/azahar-0.1.0-bananaos-aarch64.tar.gz` (18 MB, no Mali blobs).  On the
+`dist/neroli-0.1.0-bananaos-aarch64.tar.gz` (18 MB, no Mali blobs).  On the
 handheld:
 
 ```text
-python3 .../azahar_update.py --setup /tmp/azahar-pkg --dest /data/banana/azahar
+python3 .../neroli_update.py --setup /tmp/neroli-pkg --dest /data/banana/neroli
 {"version": "0.1.0", "driver": "/data/vendor-gpu/easycast",
- "compat": {"validation": "tested", ...}, "tile": "/data/store/tiles/azahar", ...}
+ "compat": {"validation": "tested", ...}, "tile": "/data/store/tiles/neroli", ...}
 ```
 
 The launcher test (`scripts/test-launcher.sh`) and the tile test
 (`scripts/test-tile.sh --down`) both end with:
 
 ```text
-AZ-301 frontend exit status=0
-AZ-210 Panfrost restored
-AZ-900 done, status=0
+CV-301 frontend exit status=0
+CV-210 Panfrost restored
+CV-900 done, status=0
 ```
 
 A module built for another kernel is refused before any module is touched:
 
 ```text
-ERROR AZ-103: the GPU module is built for kernel 6.1.0-bogus, this system runs 7.2.7-banana; update the app after a BananaOS update
+ERROR CV-103: the GPU module is built for kernel 6.1.0-bogus, this system runs 7.2.7-banana; update the app after a BananaOS update
 exit=1
 ```
 

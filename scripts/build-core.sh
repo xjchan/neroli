@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build the Vulkan libretro core from output/vulkan-feasibility/peel-build/core-src
-# with the copied aarch64 toolchain, and install it as deploy/lib/azahar_vk.so.
+# with the copied aarch64 toolchain, and install it as deploy/lib/neroli_vk.so.
 #
 # The core source carries patches/0001 (64 MiB upload buffer).  The host CMake
 # and its libraries are the copy under output/vulkan-feasibility/hostroot;
@@ -35,5 +35,5 @@ LD_LIBRARY_PATH=$HOST_LIBS "$CMAKE" -G Ninja -S "$SRC" -B "$BUILD" \
     -DUSE_SYSTEM_VULKAN_HEADERS=OFF -DENABLE_SPIRV=ON -DENABLE_OPT=ON -DENABLE_PCH=ON \
     -DENABLE_EXCEPTIONS=OFF -DENABLE_RTTI=OFF
 LD_LIBRARY_PATH=$HOST_LIBS ninja -C "$BUILD" -j"$JOBS" azahar_libretro
-cp "$BUILD/bin/Release/azahar_libretro.so" "$ROOT/output/vulkan-feasibility/deploy/lib/azahar_vk.so"
-echo "built $BUILD/bin/Release/azahar_libretro.so -> deploy/lib/azahar_vk.so"
+cp "$BUILD/bin/Release/azahar_libretro.so" "$ROOT/output/vulkan-feasibility/deploy/lib/neroli_vk.so"
+echo "built $BUILD/bin/Release/azahar_libretro.so -> deploy/lib/neroli_vk.so"

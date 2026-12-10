@@ -3,28 +3,27 @@
 ## Runtime layout
 
 ```text
-/data/banana/azahar/
+/data/banana/neroli/
   current                         version name (text)
   previous                        the version an update replaced
   runtime/<version>/
     run.py                        launcher
     compat.py                     module/kernel check
-    azahar_update.py              installer (also the Store's "setup" hook)
-    azahar_vk.so                  Vulkan core
-    vk_kms                        native Vulkan/KMS frontend (with the picker)
+    neroli_update.py              installer (also the Store's "setup" hook)
+    neroli_vk.so                  Vulkan core
+    neroli                     native Vulkan/KMS frontend (source vk_kms.c)
     assets/                       picker/tile pictures
   userdata/
-    save/                         Azahar user directory (AZAHAR_SAVE)
-    system/                       system files (AZAHAR_SYSTEM)
+    save/                         Neroli user directory (NEROLI_SAVE)
+    system/                       system files (NEROLI_SYSTEM)
     config/, home/, data/         XDG home for the core
     logs/                         run-*.log and frontend-*.log
 ```
 
 The driver may be bundled in `runtime/<version>` (`mali_kbase.ko` and `lib/`) or
 borrowed from `/data/banana/easycast/runtime/<version>`; a development copy is
-picked up from `/data/vendor-gpu/easycast`.  `AZAHAR_DRIVER` overrides the
-search.  The tile lives at `/data/store/tiles/azahar/` (`Azahar.sh`,
-`gamelist.xml`, `images/`).
+picked up from `/data/vendor-gpu/easycast`.  `NEROLI_DRIVER` overrides the
+search.  The tile lives at `/data/store/tiles/` (`Neroli.sh` in the shared `gamelist.xml` and `images/`).
 
 ## Launch
 

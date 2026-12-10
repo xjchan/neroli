@@ -6,15 +6,15 @@
 To put the app in the Store:
 
 - tag a release and attach
-  `azahar-<version>-bananaos-aarch64.tar.gz` plus its `.sha256`;
+  `neroli-<version>-bananaos-aarch64.tar.gz` plus its `.sha256`;
 - add `"release": {"github": "<owner>/<repo>", "tag_prefix": "v",
-  "asset": "azahar-{version}-bananaos-aarch64.tar.gz"}` to the entry;
+  "asset": "neroli-{version}-bananaos-aarch64.tar.gz"}` to the entry;
 - the Store's install path already uses the app's own installer
-  (`runtime/<version>/azahar_update.py --setup`), so updates keep `userdata`.
+  (`runtime/<version>/neroli_update.py --setup`), so updates keep `userdata`.
 
 ## Updater
 
-There is no in-app update UI yet.  `azahar_update.py` can be called by hand
+There is no in-app update UI yet.  `neroli_update.py` can be called by hand
 and by the Store; the version is in `<dest>/current` and the previous version
 is kept in `<dest>/previous`.
 

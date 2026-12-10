@@ -24,7 +24,7 @@
 - [x] Restore Panfrost and the menu reliably, including on failure
       (`run.py` restores in a `finally` block; the kernel-mismatch path touches
       no module).
-- [x] Add a log file under `/data/banana/azahar/userdata/logs` (launcher log and
+- [x] Add a log file under `/data/banana/neroli/userdata/logs` (launcher log and
       frontend log) and prune old ones.
 - [x] Restore the GPU governor when the app exits.
 
@@ -33,11 +33,11 @@
 - [x] Runtime layout, `current` version pointer (`previous` kept).
 - [x] `compat.py` vermagic check against `mali_kbase.ko` (unit-tested; refuses a
       module built for another kernel).
-- [x] Tile, catalog entry and install path (`azahar_update.py --setup`,
-      `/data/store/tiles/azahar`).
+- [x] Tile, catalog entry and install path (`neroli_update.py --setup`,
+      `/data/store/tiles/neroli`).
 - [x] Refuse to start on a kernel/driver mismatch instead of black-screening.
 - [x] Point the 3DS shelf at the app on the device (`/data/banana/systems.conf`
-      + `azahar-3ds` launcher, written by the installer; reversible).
+      + `neroli-3ds` launcher, written by the installer; reversible).
 - [ ] Remove Peel from the BananaOS image (`run-peel`, `/usr/lib/peel`, the Peel
       settings), so a fresh card starts the app too.
 - [ ] Make the Store entry a real release.

@@ -1,18 +1,18 @@
 {
-  "id": "azahar",
-  "name": "Azahar",
-  "tile": "Azahar",
+  "id": "neroli",
+  "name": "Neroli",
+  "tile": "Neroli",
   "kind": "app",
-  "developer": "BananaOS",
+  "developer": "Neroli",
   "genre": "Emulator",
   "players": "1",
-  "releasedate": "20261209T000000",
-  "accent": "#2f6f9f",
-  "summary": "Nintendo 3DS games on both screens through the Mali Vulkan driver the RG DS's EasyCast brings.",
-  "description": "A 3DS emulator built on Azahar with its Vulkan renderer: the game runs on the top screen with the touch screen below, through ARM's Mali Vulkan driver instead of the system's Panfrost. Put games in roms/3ds on the card. While a game runs the app takes the GPU away from Panfrost and gives it back when you quit; the Mali driver is the one EasyCast installs (or the app can carry its own), and after a BananaOS update that changes the kernel the app refuses to start until it gets a new one. Saves and settings stay in banana/azahar/userdata, also when the app is removed. Made for BananaOS; the Mali driver is ARM's own and is not redistributed with this package.",
-  "icon": "apps/azahar/icon.png",
+  "releasedate": "20261211T000000",
+  "accent": "#e0a526",
+  "summary": "Neroli: Nintendo 3DS games on both screens through the Mali Vulkan driver the RG DS's EasyCast brings.",
+  "description": "Neroli is a 3DS emulator frontend built on the Azahar core with its Vulkan renderer: the game runs on the top screen with the touch screen below, through ARM's Mali Vulkan driver instead of the system's Panfrost. Put games in roms/3ds on the card. While a game runs the app takes the GPU away from Panfrost and gives it back when you quit; the Mali driver is the one EasyCast installs (or the app can carry its own), and after a BananaOS update that changes the kernel the app refuses to start until it gets a new one. Saves and settings stay in banana/neroli/userdata, also when the app is removed. Made for BananaOS; the Mali driver is ARM's own and is not redistributed with this package.",
+  "icon": "apps/neroli/icon.png",
   "screenshots": [
-    "apps/azahar/screen.png"
+    "apps/neroli/screen.png"
   ],
   "devices": [
     "rgds",
@@ -23,7 +23,7 @@
   },
   "package": {
     "root": ".",
-    "dest": "/storage/banana/azahar",
+    "dest": "/storage/banana/neroli",
     "check": "current",
     "keep": [
       "userdata"
@@ -32,7 +32,7 @@
     "version_match": "([0-9][0-9.]*)",
     "setup": [
       "python3",
-      "{package}/runtime/{version}/azahar_update.py",
+      "{package}/runtime/{version}/neroli_update.py",
       "--setup",
       "{package}",
       "--dest",
@@ -41,9 +41,13 @@
     "setup_env": {}
   },
   "menu": {
-    "system": "azahar",
-    "folder": "/storage/.config/rocknixds/apps/azahar",
-    "entry": "Azahar.sh",
-    "ports": false
+    "system": "neroli",
+    "folder": "/storage/.config/rocknixds/apps/neroli",
+    "entry": "Neroli.sh",
+    "ports": false,
+    "media": {
+      "image": "icon.png",
+      "thumbnail": "screen.png"
+    }
   }
 }

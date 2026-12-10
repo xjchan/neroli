@@ -25,10 +25,10 @@ WAIT=${WAIT:-90}
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }
 
 menu_suspend() {
-    cp /etc/inittab /tmp/azahar-inittab 2>/dev/null || return 0
+    cp /etc/inittab /tmp/neroli-inittab 2>/dev/null || return 0
     sed -i 's|^::respawn:/usr/bin/banana-ui-session|#::respawn:/usr/bin/banana-ui-session|' \
-        /tmp/azahar-inittab
-    mount --bind /tmp/azahar-inittab /etc/inittab 2>/dev/null || return 0
+        /tmp/neroli-inittab
+    mount --bind /tmp/neroli-inittab /etc/inittab 2>/dev/null || return 0
     kill -HUP 1
     sleep 1
 }
@@ -61,8 +61,8 @@ cd "$RUN" || exit 1
 export LD_LIBRARY_PATH="$DRIVER/lib:$RUN/lib"
 export VK_ICD_FILENAMES="$DRIVER/lib/mali.json"
 export VK_DRIVER_FILES="$DRIVER/lib/mali.json"
-export AZAHAR_CORE="$RUN/lib/azahar_vk.so"
-export AZAHAR_NO_SMALL_DRAW_HASH=1
+export NEROLI_CORE="$RUN/lib/neroli_vk.so"
+export NEROLI_NO_SMALL_DRAW_HASH=1
 export VKTEST_FRAMES="$FRAMES"
 export VK_KMS=1
 if [ -n "${UINPUT_SECS:-}" ]; then

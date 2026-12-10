@@ -4,10 +4,10 @@ A BananaOS reinstall replaces the root slots and, depending on how the card is
 written, `/data` too: the app, its saves, its settings and the 3DS shelf switch
 can be gone.  EasyCast's Mali driver (which the app borrows) is gone as well.
 
-The app itself is on the PC (`dist/azahar-<version>-bananaos-aarch64.tar.gz`) and
+The app itself is on the PC (`dist/neroli-<version>-bananaos-aarch64.tar.gz`) and
 the saves were backed up before the reinstall:
 
-- `artifacts/backup-20261209/azahar-userdata.tar.gz`
+- `artifacts/backup-20261209/neroli-userdata.tar.gz`
   (`userdata/{config,save,system}`, the 101 files of the saves and JIT caches);
 - `artifacts/backup-20261209/{systems.conf,version.txt}`.
 
@@ -26,7 +26,7 @@ the saves were backed up before the reinstall:
    The script waits for the device, puts EasyCast 0.3.1's `mali_kbase.ko` and
    `lib/` on the card at `/data/vendor-gpu/easycast` when no EasyCast is
    installed, checks the module's vermagic against the new kernel, builds the
-   package, installs it (`/data/banana/azahar`, the tile and the 3DS shelf
+   package, installs it (`/data/banana/neroli`, the tile and the 3DS shelf
    switch), and restores the backed-up saves and settings.
 3. With `--test` it also starts a game through the 3DS shelf's launcher and
    checks the exit path (needs a game in `roms/3ds`; `GAME=` names it).

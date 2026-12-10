@@ -10,7 +10,7 @@
 #
 #   DEVICE=... scripts/test-launcher.sh [extra args for run.py]
 #
-# Env: GAME, DRIVER (AZAHAR_DRIVER override), WAIT (seconds).
+# Env: GAME, DRIVER (NEROLI_DRIVER override), WAIT (seconds).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 DEVICE=${DEVICE:-root@192.168.1.121}
@@ -18,12 +18,12 @@ KEY=${KEY:-$HOME/.ssh/id_ed25519}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 WAIT=${WAIT:-120}
 SSH="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -i $KEY"
-VERSION=$($SSH "$DEVICE" 'cat /data/banana/azahar/current 2>/dev/null' || true)
+VERSION=$($SSH "$DEVICE" 'cat /data/banana/neroli/current 2>/dev/null' || true)
 [ -n "${VERSION:-}" ] || { echo "app not installed" >&2; exit 1; }
 LOG="$ROOT/artifacts/launcher-$VERSION-$(date +%Y%m%d-%H%M%S).log"
 
 shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"; }
-REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") AZAHAR_VERBOSE=$(shq "${AZAHAR_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") sh -s"
+REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") sh -s"
 $SSH "$DEVICE" "$REMOTE" <<'EOF' | tee "$LOG"
 set -u
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }
@@ -32,8 +32,8 @@ menu_resume() {
     pgrep -f '^/usr/bin/banana-ui' >/dev/null || (nohup banana-ui --panels-on </dev/null >/dev/null 2>&1 &)
 }
 restore() {
-    pkill2 '^python3 /data/banana/azahar'
-    pkill2 '^/data/banana/azahar/runtime'
+    pkill2 '^python3 /data/banana/neroli'
+    pkill2 '^/data/banana/neroli/runtime'
     pkill2 '^/tmp/uinput_pad'
     i=0
     while [ "$i" -lt 20 ] && [ -e /sys/module/mali_kbase ]; do rmmod mali_kbase 2>/dev/null; sleep .25; i=$((i + 1)); done
@@ -43,15 +43,15 @@ restore() {
 }
 trap restore EXIT INT TERM
 
-VERSION=$(cat /data/banana/azahar/current)
-cp /etc/inittab /tmp/azahar-inittab 2>/dev/null || true
-sed -i 's|^::respawn:/usr/bin/banana-ui-session|#::respawn:/usr/bin/banana-ui-session|' /tmp/azahar-inittab 2>/dev/null || true
-mount --bind /tmp/azahar-inittab /etc/inittab 2>/dev/null && { kill -HUP 1; sleep 1; }
+VERSION=$(cat /data/banana/neroli/current)
+cp /etc/inittab /tmp/neroli-inittab 2>/dev/null || true
+sed -i 's|^::respawn:/usr/bin/banana-ui-session|#::respawn:/usr/bin/banana-ui-session|' /tmp/neroli-inittab 2>/dev/null || true
+mount --bind /tmp/neroli-inittab /etc/inittab 2>/dev/null && { kill -HUP 1; sleep 1; }
 pkill2 '^/usr/bin/banana-ui'
 sleep 1
 
-export AZAHAR_VERBOSE=${AZAHAR_VERBOSE:-}
-[ -n "$DRIVER" ] && export AZAHAR_DRIVER="$DRIVER"
+export NEROLI_VERBOSE=${NEROLI_VERBOSE:-}
+[ -n "$DRIVER" ] && export NEROLI_DRIVER="$DRIVER"
 if [ -n "${QUIT_MODE:-}" ]; then
     rm -f /tmp/pad-node.txt
     /tmp/uinput_pad 20 menu > /tmp/pad-node.txt 2>/tmp/pad-err.txt &
@@ -63,7 +63,7 @@ if [ -n "${QUIT_MODE:-}" ]; then
         echo "input pad: $VK_KMS_INPUT (Menu quits after ~13 s)"
     fi
 fi
-/data/banana/azahar/azahar-3ds "$GAME" &
+/data/banana/neroli/neroli-3ds "$GAME" &
 APP=$!
 i=0
 while [ "$i" -lt "$WAIT" ] && kill -0 "$APP" 2>/dev/null; do sleep 1; i=$((i + 1)); done
@@ -76,11 +76,11 @@ else
 fi
 echo "shelf launcher exit=$RC"
 echo "--- installed tree"
-ls -l /data/banana/azahar /data/banana/azahar/runtime/"$VERSION" 2>&1
+ls -l /data/banana/neroli /data/banana/neroli/runtime/"$VERSION" 2>&1
 echo "--- tile"
-ls -l /data/store/tiles/azahar 2>&1; cat /data/store/tiles/azahar/gamelist.xml 2>&1
+ls -l /data/store/tiles 2>&1; cat /data/store/tiles/gamelist.xml 2>&1
 echo "--- log tail"
-f=$(ls -t /data/banana/azahar/userdata/logs/run-*.log 2>/dev/null | head -1)
+f=$(ls -t /data/banana/neroli/userdata/logs/run-*.log 2>/dev/null | head -1)
 [ -n "$f" ] && tail -40 "$f" 2>&1
 echo "--- modules"
 lsmod | grep -E 'panfrost|mali' || true

@@ -4,7 +4,7 @@
 
 ```sh
 sh scripts/build-native.sh        # build/vk_kms (and the probe programs)
-sh scripts/make-package.sh        # dist/azahar-<version>-bananaos-aarch64.tar.gz
+sh scripts/make-package.sh        # dist/neroli-<version>-bananaos-aarch64.tar.gz
 sh scripts/make-package.sh --with-driver   # also carry EasyCast's Mali blobs (test only)
 ```
 
@@ -16,9 +16,9 @@ VERSION
 runtime/0.1.0/VERSION
 runtime/0.1.0/run.py
 runtime/0.1.0/compat.py
-runtime/0.1.0/azahar_update.py
-runtime/0.1.0/vk_kms
-runtime/0.1.0/azahar_vk.so
+runtime/0.1.0/neroli_update.py
+runtime/0.1.0/neroli
+runtime/0.1.0/neroli_vk.so
 runtime/0.1.0/assets/{icon,screen}.png
 [ mali_kbase.ko, lib/…  with --with-driver ]
 ```
@@ -32,27 +32,27 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 ```json
 "package": {
   "root": ".",
-  "dest": "/storage/banana/azahar",
+  "dest": "/storage/banana/neroli",
   "check": "current",
   "keep": ["userdata"],
   "version_file": "current",
   "version_match": "([0-9][0-9.]*)",
-  "setup": ["python3", "{package}/runtime/{version}/azahar_update.py",
+  "setup": ["python3", "{package}/runtime/{version}/neroli_update.py",
             "--setup", "{package}", "--dest", "{dest}"]
 }
 ```
 
-`azahar_update.py --setup`:
+`neroli_update.py --setup`:
 
 1. finds the version's runtime and checks its files;
 2. finds a Mali module (the package itself, then an installed EasyCast, then the
    development copy) and checks its vermagic against the running kernel;
 3. copies `runtime/<version>` into `<dest>/runtime/<version>`, moves `current`
    (keeping `previous`) and creates `userdata/{save,system,config,home,data,logs}`;
-4. writes the tile `/data/store/tiles/azahar/` (`Azahar.sh`, `gamelist.xml`,
-   `images/{icon,screen}.png`);
-5. writes `/data/banana/azahar/azahar-3ds` and sets
-   `[3ds] run = /data/banana/azahar/azahar-3ds %ROM%` and
+4. writes the shared tile `/data/store/tiles/` (`Neroli.sh`, its line in
+   `gamelist.xml`, `images/neroli-{icon,screen}.png`);
+5. writes `/data/banana/neroli/neroli-3ds` and sets
+   `[3ds] run = /data/banana/neroli/neroli-3ds %ROM%` and
    `ext = 3ds cci cxi 3dsx zcci sh` in `/data/banana/systems.conf` (the card's
    systems list, merged over the image's), so the 3DS shelf lists native dumps
    and starts this app (`.sh` Pocket Native launchers are handed back to the
@@ -60,7 +60,7 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 6. copies Peel's `save`/`system` files the app does not have yet into
    `userdata/`, once, before the switch (marker `.peel-migrated`).
 
-The in-app settings screen writes `userdata/config/azahar.conf` (see
+The in-app settings screen writes `userdata/config/neroli.conf` (see
 `docs/settings.md`); the installer only creates the directory.
 
 `--no-3ds` skips 5–6.  `--enable-3ds` / `--revert-3ds` switch the shelf later
@@ -76,7 +76,7 @@ sh scripts/install-dev.sh        # builds, copies to /tmp, runs the installer
 To go back to Peel:
 
 ```sh
-python3 /data/banana/azahar/runtime/0.1.0/azahar_update.py --revert-3ds
+python3 /data/banana/neroli/runtime/0.1.0/neroli_update.py --revert-3ds
 ```
 
 The menu reads the systems list at startup: restart it (or reboot) after a
@@ -85,9 +85,20 @@ switch for the shelf to use the new `run` line.
 ## Catalog entry
 
 `store/catalog-entry.json` is one app object for the Store catalog (`schema: 1`),
-with the media in `store/apps/azahar/`.  It has no `release` block yet: the
-catalog entry is local until there is a release to point at.  Fields follow the
-Store's documented layout (`store/README.md` in the BananaLinux tree).
+with the media in `store/apps/neroli/`.  It has no `release` block: generate
+the publishable entry with:
+
+```sh
+python3 scripts/make-store-entry.py --local          # file:// package for a device test
+python3 scripts/make-store-entry.py --github OWNER/REPO  # GitHub Releases
+python3 scripts/make-store-entry.py --base-url URL   # a pinned package URL
+```
+
+Each mode writes `dist/store-{local,github,url}/catalog-entry.json`, the media,
+the package and the source.  `scripts/install-store-local.sh` merges the local
+entry into the handheld's catalog; the Store's own CLI can then refresh and
+install it.  Fields follow the Store's documented layout (`store/README.md` in
+the BananaLinux tree).
 
 ## Driver and licensing
 
@@ -100,5 +111,5 @@ into `output/vendor-gpu/easycast`.  A released package can either:
 - carry its own copy (`--with-driver`), which needs the EULA question settled
   and the module rebuilt for each BananaOS kernel.
 
-The Azahar core is GPL-2.0-or-later; `vk_kms`, `run.py`, `compat.py` and the
+The Azahar core is GPL-3.0-or-later; the `neroli` frontend, `run.py`, `compat.py` and the
 installer are part of this project's source.

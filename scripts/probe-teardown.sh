@@ -14,7 +14,7 @@ WAIT=${WAIT:-12}
 DRIVER=${DRIVER:-/data/vendor-gpu/easycast}
 RUN=${RUN:-/data/peel/vulkan}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
-LOG=${LOG:-/tmp/azahar-teardown.log}
+LOG=${LOG:-/tmp/neroli-teardown.log}
 
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }
 
@@ -38,8 +38,8 @@ cd "$RUN" || exit 1
 export LD_LIBRARY_PATH="$DRIVER/lib:$RUN/lib"
 export VK_ICD_FILENAMES="$DRIVER/lib/mali.json"
 export VK_DRIVER_FILES="$DRIVER/lib/mali.json"
-export AZAHAR_CORE="$RUN/lib/azahar_vk.so"
-export AZAHAR_NO_SMALL_DRAW_HASH=1
+export NEROLI_CORE="$RUN/lib/neroli_vk.so"
+export NEROLI_NO_SMALL_DRAW_HASH=1
 export VKTEST_FRAMES="$FRAMES"
 : > "$LOG"
 ./bin/vktest_vk "$GAME" > "$LOG" 2>&1 &

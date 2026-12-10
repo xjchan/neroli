@@ -42,7 +42,7 @@ try:
 except RuntimeError:
     check('module vermagic enforced', True)
 
-tmp = Path('/tmp/azahar-vermagic-test.ko')
+tmp = Path('/tmp/neroli-vermagic-test.ko')
 tmp.write_bytes(b'\x00' * 32 + b'vermagic=7.2.7-banana SMP preempt mod_unload aarch64\x00')
 check('vermagic parsed from module', compat.module_vermagic(tmp) == '7.2.7-banana SMP preempt mod_unload aarch64')
 tmp.unlink()

@@ -1,25 +1,28 @@
-# Azahar Vulkan app for BananaOS
+# Neroli — a 3DS frontend for BananaOS
 
-A standalone 3DS app for BananaOS, next to Peel's GL bridge.  The app is not a
-libretro core installed under `/usr/lib/peel`: it is a Store app like EasyCast
+Neroli is a standalone 3DS app for BananaOS, next to Peel's GL bridge.  Its
+name is the common banana cultivar: a nod to BananaOS, not to the emulator core,
+which stays Azahar.
+
+The app is not a libretro core installed under `/usr/lib/peel`: it is a Store app like EasyCast
 or EasyPSP, with its own runtime, driver hand-off and exit path.
 
 The app uses:
 
 - the Azahar libretro core built with Vulkan enabled;
-- a native Vulkan + KMS frontend (`vk_kms`) with a two-panel game picker;
+- a native Vulkan + KMS frontend (`neroli`, source `vk_kms.c`) with a two-panel game picker;
 - EasyCast's kernel-matched `mali_kbase.ko` and `libmali` Vulkan ICD while it
   runs;
 - Panfrost for the menu and every other app.
 
 ## Status
 
-The app runs: `vk_kms` shows the game on both panels through the Mali ICD at
+The app runs: `neroli` shows the game on both panels through the Mali ICD at
 93–110 FPS, input and audio work, and the core shuts down cleanly.  The
-installer writes `/data/banana/azahar` and a tile on the menu's Apps shelf; the
-launcher refuses a Mali module built for another kernel.  The app is not yet
-hooked into the 3DS shelf (games are chosen in its own picker), and the Mali
-blobs are borrowed from EasyCast rather than bundled.
+installer writes `/data/banana/neroli` and a tile on the menu's Apps shelf, and
+points the 3DS shelf at the app; the same tile can open the app's own picker.
+The launcher refuses a Mali module built for another kernel, and the Mali blobs
+are borrowed from EasyCast rather than bundled.
 
 See [STATUS.md](STATUS.md), [docs/validation.md](docs/validation.md),
 [docs/performance.md](docs/performance.md) (against Peel) and
@@ -41,7 +44,7 @@ rmmod mali_kbase
 modprobe panfrost
 ```
 
-This project applies the same model to Azahar.
+Neroli applies the same model to the Azahar core.
 
 ## Layout
 
@@ -69,7 +72,7 @@ their strings, regenerate the glyph table with
 **Select+Start** in a game opens the app's settings screen (it pauses the game
 and draws on both panels); the picker's **Start** opens it before a game.
 UP/DOWN choose, LEFT/RIGHT change, B saves to
-`userdata/config/azahar.conf` and closes.  The options are the core's
+`userdata/config/neroli.conf` and closes.  The options are the core's
 resolution, texture filter, model, region, language, CPU clock/JIT, shader
 cache, audio emulation and analog settings, plus the app's screen swap and
 stretch.  See [docs/settings.md](docs/settings.md).
@@ -86,12 +89,12 @@ set, but the launcher never sets it.
 ## 3DS shelf
 
 The installer points the 3DS shelf at the app: `/data/banana/systems.conf` gets
-`[3ds] run = /data/banana/azahar/azahar-3ds %ROM%`, a small launcher that runs
+`[3ds] run = /data/banana/neroli/neroli-3ds %ROM%`, a small launcher that runs
 `runtime/$(current)/run.py $ROM`.  Peel is no longer used; its files stay on
 the image.  To go back:
 
 ```sh
-python3 /data/banana/azahar/runtime/0.1.0/azahar_update.py --revert-3ds
+python3 /data/banana/neroli/runtime/0.1.0/neroli_update.py --revert-3ds
 ```
 
 The menu reads the systems list at startup, so restart it after a switch.
@@ -100,8 +103,8 @@ The menu reads the systems list at startup, so restart it after a switch.
 
 ```sh
 sh scripts/build-native.sh          # vk_kms + the test programs
-sh scripts/build-core.sh            # azahar_vk.so (13 min; local hostroot cmake)
-sh scripts/make-package.sh          # dist/azahar-<version>-bananaos-aarch64.tar.gz
+sh scripts/build-core.sh            # neroli_vk.so (13 min; local hostroot cmake)
+sh scripts/make-package.sh          # dist/neroli-<version>-bananaos-aarch64.tar.gz
 sh scripts/test-compat.py           # compat.py unit tests
 ```
 
@@ -126,7 +129,7 @@ both into the package (`runtime/<version>/licenses/`), and the corresponding
 source is packaged by:
 
 ```sh
-sh scripts/make-source-package.sh   # dist/azahar-<version>-source.tar.gz
+sh scripts/make-source-package.sh   # dist/neroli-<version>-source.tar.gz
 ```
 
 The app's own frontend/launcher code has no license file yet; choose one before

@@ -1,6 +1,6 @@
 # Workspace
 
-This is the standalone workspace for the Azahar Vulkan app.  It was copied from
+This is the standalone workspace for Neroli, the 3DS frontend for BananaOS (built on the Azahar core).  It was copied from
 `/home/jack/Workspace/PeeledOS` on 2026-12-09.  The app and core builds now use
 only the copies under `output/vulkan-feasibility` (toolchain, staging, hostroot,
 core source); no PeeledOS path is needed.
@@ -26,7 +26,7 @@ Not included:
 - the Rockchip 6.1 kernel source/build;
 - Mesa/Linux source and build trees;
 - the old `peel-build/core` Ninja build directory (the core binary used by the
-  app is `output/vulkan-feasibility/deploy/lib/azahar_vk.so`).
+  app is `output/vulkan-feasibility/deploy/lib/neroli_vk.so`).
 
 The build cache was intentionally left out: its CMake/Ninja files contain
 absolute paths from the old workspace.  The core can be configured again from

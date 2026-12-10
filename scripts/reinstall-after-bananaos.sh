@@ -1,5 +1,5 @@
 #!/bin/sh
-# Reinstall the Azahar app after BananaOS itself was reinstalled.
+# Reinstall Neroli after BananaOS itself was reinstalled.
 #
 #   scripts/reinstall-after-bananaos.sh [--restore DIR] [--test]
 #
@@ -9,9 +9,9 @@
 # there), checks the module's vermagic against the new kernel, builds and
 # installs the package, and restores a backed-up userdata/{config,save,system}.
 #
-# --restore DIR   a directory with azahar-userdata.tar.gz (e.g.
+# --restore DIR   a directory with neroli-userdata.tar.gz (e.g.
 #                 artifacts/backup-20261209); the saves and settings go back
-#                 under /data/banana/azahar/userdata
+#                 under /data/banana/neroli/userdata
 # --test          run scripts/test-launcher.sh afterwards (a game must be on the
 #                 card; GAME= names it)
 #
@@ -71,15 +71,19 @@ sh "$ROOT/scripts/make-package.sh"
 DEVICE=$DEVICE KEY=$KEY sh "$ROOT/scripts/install-dev.sh"
 
 if [ -n "$RESTORE" ]; then
-    [ -f "$RESTORE/azahar-userdata.tar.gz" ] || { echo "no $RESTORE/azahar-userdata.tar.gz" >&2; exit 1; }
-    echo "restoring saves and settings from $RESTORE"
-    $SSH "$DEVICE" 'mkdir -p /data/banana/azahar/userdata'
-    $SSH "$DEVICE" 'tar -xzf - -C /data/banana/azahar' < "$RESTORE/azahar-userdata.tar.gz"
+    BACKUP=
+    for name in neroli-userdata.tar.gz azahar-userdata.tar.gz; do
+        [ -f "$RESTORE/$name" ] && { BACKUP=$RESTORE/$name; break; }
+    done
+    [ -n "$BACKUP" ] || { echo "no userdata backup in $RESTORE" >&2; exit 1; }
+    echo "restoring saves and settings from $BACKUP"
+    $SSH "$DEVICE" 'mkdir -p /data/banana/neroli/userdata'
+    $SSH "$DEVICE" 'tar -xzf - -C /data/banana/neroli' < "$BACKUP"
 fi
 
 echo "== installed"
-$SSH "$DEVICE" 'cat /data/banana/azahar/current; cat /data/banana/systems.conf; ls /data/store/tiles/azahar 2>/dev/null'
-$SSH "$DEVICE" 'python3 /data/banana/azahar/runtime/$(cat /data/banana/azahar/current)/run.py --check'
+$SSH "$DEVICE" 'cat /data/banana/neroli/current; cat /data/banana/systems.conf; ls /data/store/tiles/neroli 2>/dev/null'
+$SSH "$DEVICE" 'python3 /data/banana/neroli/runtime/$(cat /data/banana/neroli/current)/run.py --check'
 
 if [ -n "$TEST" ]; then
     GAME=${GAME:-} DEVICE=$DEVICE KEY=$KEY sh "$ROOT/scripts/test-launcher.sh"

@@ -14,7 +14,7 @@
 
 ## What was done
 
-- The frontend drops Debug log lines (unless `AZAHAR_DEBUG_LOG=1`): 712 KB →
+- The frontend drops Debug log lines (unless `NEROLI_DEBUG_LOG=1`): 712 KB →
   ~23 KB for a run.
 - The page-flip wait no longer blocks the render thread through the vblank, and
   the redundant `vkDeviceWaitIdle` was removed: 44 → 58 FPS, frames over 33 ms

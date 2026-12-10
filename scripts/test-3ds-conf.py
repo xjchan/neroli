@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tests for the 3DS shelf wiring in azahar_update.py (temp files only)."""
+"""Tests for the 3DS shelf wiring in neroli_update.py (temp files only)."""
 import sys
 import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'app' / 'runtime'))
-import azahar_update as upd  # noqa: E402
+import neroli_update as upd  # noqa: E402
 
 failures = 0
 
@@ -34,9 +34,9 @@ with tempfile.TemporaryDirectory() as tmp:
                     '\n'
                     '[psx]\n'
                     'run = /usr/libexec/banana/run-ps1 %ROM%\n')
-    upd.set_system_run(conf, '3ds', '/data/banana/azahar/azahar-3ds %ROM%')
+    upd.set_system_run(conf, '3ds', '/data/banana/neroli/neroli-3ds %ROM%')
     text = conf.read_text()
-    check('3ds run replaced', 'run = /data/banana/azahar/azahar-3ds %ROM%' in text)
+    check('3ds run replaced', 'run = /data/banana/neroli/neroli-3ds %ROM%' in text)
     check('other systems kept', 'run-ps1' in text and 'mupen64plus_next' in text)
     check('comments kept', 'Native ROM formats launch through Peel.' in text)
     check('name kept', 'name = Nintendo 3DS' in text)

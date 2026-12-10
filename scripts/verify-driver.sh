@@ -4,7 +4,7 @@ set -eu
 
 DRIVER=${1:-/data/vendor-gpu/easycast}
 LIB="$DRIVER/lib"
-CORE=${AZAHAR_CORE:-/data/peel/vulkan/lib/azahar_vk.so}
+CORE=${NEROLI_CORE:-/data/peel/vulkan/lib/neroli_vk.so}
 FRONTEND=${VKTEST:-/data/peel/vulkan/bin/vktest_vk}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 
@@ -24,7 +24,7 @@ trap 'rmmod mali_kbase 2>/dev/null || true; modprobe panfrost 2>/dev/null || tru
 LD_LIBRARY_PATH="$LIB:/data/peel/vulkan/lib" \
 VK_ICD_FILENAMES="$LIB/mali.json" \
 VK_DRIVER_FILES="$LIB/mali.json" \
-AZAHAR_CORE="$CORE" \
+NEROLI_CORE="$CORE" \
 VKTEST_FRAMES=10 \
-AZAHAR_NO_SMALL_DRAW_HASH=1 \
+NEROLI_NO_SMALL_DRAW_HASH=1 \
 "$FRONTEND" "$GAME"

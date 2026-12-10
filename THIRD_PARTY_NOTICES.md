@@ -1,16 +1,16 @@
 # Third-party notices
 
-This file covers the third-party components used by the Azahar Vulkan app and
-the core it loads.  Full license texts are in `LICENSES/`.
+This file covers the third-party components used by Neroli and the Azahar
+core it loads.  Full license texts are in `LICENSES/`.
 
 The app's own frontend, launcher and scripts currently have no license
 declaration in this repository; add one before redistributing them.  The
 Azahar core is GPL-3.0-or-later, so a GPL-compatible license is recommended
 for the combined distribution.
 
-## The emulator core (`azahar_vk.so`)
+## The emulator core (`neroli_vk.so`)
 
-`azahar_vk.so` is built from the Azahar core at upstream commit
+`neroli_vk.so` is built from the Azahar core at upstream commit
 `249b6c58e719dddc5a4aad1b5d2d432047e42320` (`rt10-pre.1`), with the patches in
 `patches/`.  Its source is included in the source package (see *Source code*
 below).
@@ -111,7 +111,7 @@ The corresponding source for the GPL/LGPL components shipped in this package
 is provided as:
 
 ```text
-dist/azahar-<version>-source.tar.gz
+dist/neroli-<version>-source.tar.gz
 ```
 
 built by:

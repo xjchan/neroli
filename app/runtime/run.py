@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Azahar: 3DS games through the Mali Vulkan driver on BananaOS.
+"""Neroli: 3DS games through the Mali Vulkan driver on BananaOS.
 
 The app is started with a game path from the 3DS shelf's launcher (or by hand):
 
@@ -7,12 +7,12 @@ The app is started with a game path from the 3DS shelf's launcher (or by hand):
 
 Without a path it uses BANANA_ROM, else the only 3DS game on the card.  While
 the game runs the process owns the GPU: Panfrost is unloaded and EasyCast's
-mali_kbase.ko takes its place.  The frontend (vk_kms) takes DRM master itself,
+mali_kbase.ko takes its place.  The frontend (neroli) takes DRM master itself,
 before it creates a Vulkan device, because libmali takes it at device creation.
 On the way out Panfrost is put back, always, so the menu can draw again.
 
 The Mali driver may be bundled with the app or borrowed from an installed
-EasyCast; AZAHAR_DRIVER names another copy for development.
+EasyCast; NEROLI_DRIVER names another copy for development.
 """
 from __future__ import annotations
 
@@ -34,8 +34,8 @@ VERSION = (HERE / 'VERSION').read_text().strip() if (HERE / 'VERSION').exists() 
 USER = ROOT / 'userdata'
 LOGS = USER / 'logs'
 LOCK = ROOT / '.runtime-lock'
-FRONTEND = HERE / 'vk_kms'
-CORE = HERE / 'azahar_vk.so'
+FRONTEND = HERE / 'neroli'
+CORE = HERE / 'neroli_vk.so'
 ROM_DIR = Path('/data/roms/3ds')
 DRIVER_NAMES = ('mali_kbase.ko', 'lib/mali.json')
 KEEP_LOGS = 10
@@ -57,7 +57,7 @@ class Log:
         self._prune()
         self.path = LOGS / ('run-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S') +
                             '-' + str(os.getpid()) + '.log')
-        self.step = ('AZ-000', 'starting')
+        self.step = ('CV-000', 'starting')
 
     def _prune(self) -> None:
         for pattern, keep in (('run-*.log', KEEP_LOGS), ('frontend-*.log', 5)):
@@ -73,7 +73,7 @@ class Log:
         line = str(text)
         with self.path.open('a') as stream:
             stream.write(line + '\n')
-        if os.environ.get('AZAHAR_VERBOSE'):
+        if os.environ.get('NEROLI_VERBOSE'):
             print(line, file=sys.stderr)
 
     def fail(self, code: str, message: str, detail: str = '') -> None:
@@ -84,8 +84,8 @@ class Log:
 def find_driver() -> Path:
     """A directory with mali_kbase.ko and lib/mali.json, nearest first."""
     candidates: list[Path] = []
-    if os.environ.get('AZAHAR_DRIVER'):
-        candidates.append(Path(os.environ['AZAHAR_DRIVER']))
+    if os.environ.get('NEROLI_DRIVER'):
+        candidates.append(Path(os.environ['NEROLI_DRIVER']))
     candidates += [HERE, ROOT]
     easycast = Path('/data/banana/easycast')
     try:
@@ -112,7 +112,7 @@ def choose_game(argv: list[str], log: Log) -> Path | None:
                        if p.suffix.lower() in ('.3ds', '.cci', '.cxi') and p.is_file())
         found = [p for p in found if not p.name.startswith('.')]
         if len(found) != 1:
-            log('AZ-110 no game given (' + str(len(found)) + ' in ' + str(ROM_DIR) + '), the frontend picks one')
+            log('CV-110 no game given (' + str(len(found)) + ' in ' + str(ROM_DIR) + '), the frontend picks one')
             return None
         game = found[0]
     if not game.is_file():
@@ -142,13 +142,13 @@ def set_performance_profile(log: Log) -> dict[str, str]:
         except OSError:
             pass
     if saved:
-        log('AZ-120 clocks before: ' + ', '.join('%s=%s' % (Path(k).name, v) for k, v in saved.items()))
+        log('CV-120 clocks before: ' + ', '.join('%s=%s' % (Path(k).name, v) for k, v in saved.items()))
     try:
         result = run(['banana-perf', 'performance'])
         if result.returncode:
             raise OSError(result.stdout.decode(errors='replace').strip() or 'banana-perf failed')
     except (OSError, subprocess.SubprocessError) as exc:
-        log('AZ-120 banana-perf: ' + str(exc))
+        log('CV-120 banana-perf: ' + str(exc))
         try:
             Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor').write_text('performance')
         except OSError:
@@ -165,7 +165,7 @@ def restore_clocks(saved: dict[str, str], log: Log) -> None:
         try:
             path.write_text(value)
         except OSError as exc:
-            log('AZ-120 clock restore %s: %s' % (path, exc))
+            log('CV-120 clock restore %s: %s' % (path, exc))
 
 
 def load_driver(driver: Path, log: Log) -> bool:
@@ -182,14 +182,14 @@ def load_driver(driver: Path, log: Log) -> bool:
     else:
         raise RuntimeError('could not unload panfrost: ' + output)
     if output:
-        log('AZ-201 ' + output)
+        log('CV-201 ' + output)
     result = run(['insmod', str(driver / 'mali_kbase.ko')])
     output = result.stdout.decode(errors='replace').strip()
     if result.returncode:
         raise RuntimeError('could not load mali_kbase: ' + (output or 'insmod exit ' + str(result.returncode)))
     if not Path('/dev/mali0').exists():
         raise RuntimeError('mali0 did not appear after insmod')
-    log('AZ-202 mali_kbase loaded from ' + str(driver))
+    log('CV-202 mali_kbase loaded from ' + str(driver))
     return True
 
 
@@ -203,9 +203,9 @@ def unload_driver(log: Log) -> bool:
         time.sleep(0.25)
     result = run(['modprobe', 'panfrost'])
     if result.returncode:
-        log('AZ-210 could not reload panfrost: ' + result.stdout.decode(errors='replace').strip())
+        log('CV-210 could not reload panfrost: ' + result.stdout.decode(errors='replace').strip())
         return False
-    log('AZ-210 Panfrost restored')
+    log('CV-210 Panfrost restored')
     return True
 
 
@@ -224,7 +224,7 @@ def app_alive(pid: int) -> bool:
         cmd = Path('/proc/%d/cmdline' % pid).read_bytes().replace(b'\0', b' ').decode(errors='replace')
     except OSError:
         cmd = ''
-    return 'run.py' in cmd or 'vk_kms' in cmd
+    return 'run.py' in cmd or 'neroli' in cmd
 
 
 def acquire_lock() -> bool:
@@ -258,30 +258,30 @@ def frontend_env(driver: Path) -> dict[str, str]:
         'LD_LIBRARY_PATH': ':'.join(libs),
         'VK_ICD_FILENAMES': str(driver / 'lib/mali.json'),
         'VK_DRIVER_FILES': str(driver / 'lib/mali.json'),
-        'AZAHAR_CORE': str(CORE),
-        'AZAHAR_SYSTEM': str(USER / 'system'),
-        'AZAHAR_SAVE': str(USER / 'save'),
-        'AZAHAR_CONFIG': str(USER / 'config/azahar.conf'),
-        'AZAHAR_TOUCH': os.environ.get('BANANA_TOUCH', 'fe5e0000'),
-        'AZAHAR_STATES': str(USER / 'states'),
-        'AZAHAR_NO_SMALL_DRAW_HASH': '1',
-        'AZAHAR_SKIP_VK_TEARDOWN': '1',
+        'NEROLI_CORE': str(CORE),
+        'NEROLI_SYSTEM': str(USER / 'system'),
+        'NEROLI_SAVE': str(USER / 'save'),
+        'NEROLI_CONFIG': str(USER / 'config/neroli.conf'),
+        'NEROLI_TOUCH': os.environ.get('BANANA_TOUCH', 'fe5e0000'),
+        'NEROLI_STATES': str(USER / 'states'),
+        'NEROLI_NO_SMALL_DRAW_HASH': '1',
+        'NEROLI_SKIP_VK_TEARDOWN': '1',
         'VK_KMS': '1',
         'HOME': str(USER / 'home'),
         'XDG_CONFIG_HOME': str(USER / 'config'),
         'XDG_DATA_HOME': str(USER / 'data'),
     })
-    for name in ('AZAHAR_GPU_GOVERNOR', 'AZAHAR_KMS_DUMP', 'AZAHAR_INPUT',
+    for name in ('NEROLI_GPU_GOVERNOR', 'NEROLI_KMS_DUMP', 'NEROLI_INPUT',
                  'PULSE_SERVER', 'SDL_VIDEODRIVER'):
         env.pop(name, None)
-    if os.environ.get('AZAHAR_INPUT'):
-        env['VK_KMS_INPUT'] = os.environ['AZAHAR_INPUT']
+    if os.environ.get('NEROLI_INPUT'):
+        env['VK_KMS_INPUT'] = os.environ['NEROLI_INPUT']
     return env
 
 
 def ensure_icons() -> None:
     """Regenerate the game list/icons in the background so new ROMs get covers."""
-    script = HERE / 'azahar-icons.py'
+    script = HERE / 'neroli-icons.py'
     romdir = Path('/data/roms/3ds')
     if not script.exists() or not romdir.is_dir():
         return
@@ -294,20 +294,20 @@ def ensure_icons() -> None:
 
 def main(argv: list[str]) -> int:
     log = Log()
-    log('Azahar ' + VERSION + '; ' + datetime.datetime.now().isoformat())
+    log('Neroli ' + VERSION + '; ' + datetime.datetime.now().isoformat())
     ensure_icons()
-    log.step = ('AZ-100', 'requires root')
+    log.step = ('CV-100', 'requires root')
     if os.geteuid() != 0:
-        log.fail('AZ-100', 'the app must run as root (it loads a kernel module)')
+        log.fail('CV-100', 'the app must run as root (it loads a kernel module)')
         return EXIT_DRIVER
 
     try:
         driver = find_driver()
     except RuntimeError as exc:
-        log.fail('AZ-101', str(exc))
+        log.fail('CV-101', str(exc))
         return EXIT_DRIVER
 
-    log('AZ-102 driver ' + str(driver))
+    log('CV-102 driver ' + str(driver))
     if '--check' in argv:
         try:
             print(json.dumps(compat.check(driver / 'mali_kbase.ko'), indent=2, sort_keys=True))
@@ -316,34 +316,34 @@ def main(argv: list[str]) -> int:
             return EXIT_COMPAT
         return 0
 
-    log.step = ('AZ-103', 'system compatibility check failed')
+    log.step = ('CV-103', 'system compatibility check failed')
     try:
         info = compat.check(driver / 'mali_kbase.ko')
     except (OSError, RuntimeError) as exc:
-        log.fail('AZ-103', str(exc))
+        log.fail('CV-103', str(exc))
         return EXIT_COMPAT
-    log('AZ-103 compat ' + json.dumps(info, sort_keys=True))
+    log('CV-103 compat ' + json.dumps(info, sort_keys=True))
 
-    log.step = ('AZ-110', 'game not found')
+    log.step = ('CV-110', 'game not found')
     try:
         game = choose_game(argv, log)
     except RuntimeError as exc:
-        log.fail('AZ-110', str(exc))
+        log.fail('CV-110', str(exc))
         return EXIT_GAME
     if game:
-        log('AZ-110 game ' + str(game))
+        log('CV-110 game ' + str(game))
         # A Pocket Native .sh launcher is the image's own thing (it sets up the
         # kit's runtime); the shelf now lists those beside native dumps.
         if game.suffix.lower() == '.sh':
             launcher = Path('/usr/libexec/banana/run-3ds')
             if launcher.is_file():
-                log('AZ-111 Pocket Native launcher, handing it to ' + str(launcher))
+                log('CV-111 Pocket Native launcher, handing it to ' + str(launcher))
                 os.execv(str(launcher), [str(launcher), str(game)])
-            log.fail('AZ-111', 'a Pocket Native launcher was chosen but run-3ds is missing')
+            log.fail('CV-111', 'a Pocket Native launcher was chosen but run-3ds is missing')
             return EXIT_GAME
 
     if not acquire_lock():
-        log.fail('AZ-111', 'the app is already running')
+        log.fail('CV-111', 'the app is already running')
         return EXIT_LOCK
 
     child = None
@@ -352,12 +352,12 @@ def main(argv: list[str]) -> int:
     try:
         if not FRONTEND.is_file() or not CORE.is_file():
             raise RuntimeError('frontend or core missing in ' + str(HERE))
-        log.step = ('AZ-200', 'could not load the Mali driver')
+        log.step = ('CV-200', 'could not load the Mali driver')
         load_driver(driver, log)
         governor = set_performance_profile(log)
-        log.step = ('AZ-300', 'the frontend did not start')
+        log.step = ('CV-300', 'the frontend did not start')
         env = frontend_env(driver)
-        env['AZAHAR_GAME'] = str(game) if game else ''
+        env['NEROLI_GAME'] = str(game) if game else ''
 
         def forward(signum, _frame):
             if child is not None and child.poll() is None:
@@ -367,7 +367,7 @@ def main(argv: list[str]) -> int:
             signal.signal(sig, forward)
         frontend_log = LOGS / ('frontend-' + datetime.datetime.now().strftime('%Y%m%d-%H%M%S') +
                                '-' + str(os.getpid()) + '.log')
-        log('AZ-300 starting ' + str(FRONTEND) + ' (its log: ' + str(frontend_log) + ')')
+        log('CV-300 starting ' + str(FRONTEND) + ' (its log: ' + str(frontend_log) + ')')
         with frontend_log.open('wb') as out:
             command = [str(FRONTEND)] + ([str(game)] if game else [])
             child = subprocess.Popen(command, env=env, cwd=str(HERE),
@@ -376,8 +376,8 @@ def main(argv: list[str]) -> int:
                 status = child.wait()
             except KeyboardInterrupt:
                 status = 130
-        log('AZ-301 frontend exit status=' + str(status))
-        log.step = ('AZ-301', 'the frontend stopped (status ' + str(status) + ')')
+        log('CV-301 frontend exit status=' + str(status))
+        log.step = ('CV-301', 'the frontend stopped (status ' + str(status) + ')')
         status = 0 if status == 0 else EXIT_RUN
     except Exception as exc:  # noqa: BLE001 - every failure must restore the GPU
         log.fail(log.step[0], log.step[1], str(exc))
@@ -388,14 +388,14 @@ def main(argv: list[str]) -> int:
         try:
             unload_driver(log)
         except Exception as exc:  # noqa: BLE001
-            log('AZ-210 driver restore failed: ' + str(exc))
+            log('CV-210 driver restore failed: ' + str(exc))
         if governor:
             restore_clocks(governor, log)
         try:
             LOCK.unlink()
         except OSError:
             pass
-        log('AZ-900 done, status=' + str(status))
+        log('CV-900 done, status=' + str(status))
     return status
 
 
