@@ -49,3 +49,15 @@ libretro entry point no longer copies the compressed state.  The state format
 is unchanged (an ordinary zstd frame), so states from before the change still
 load; loading takes about 3.8 s.  `AZAHAR_STATE_ZSTD_LEVEL` overrides the compression level for
 experiments.  The frontend puts each game's slots in its own folder.
+
+## 0004-external-shared-font
+
+The core prefers a user-supplied `sysdata/shared_font.bin` (ACG/Chinese or
+Korean 3DS font) over the built-in open-source replacement.  Chinese fan
+translations otherwise render garbage when they use the system font.
+
+## 0005-cia-install
+
+The libretro core exports `neroli_install_cia()`, which installs a CIA into
+the app's emulated NAND.  The frontend calls it for a picked `.cia`; `run.py`
+calls it for a `.cia` passed from the 3DS shelf.  Encrypted CIAs are refused.

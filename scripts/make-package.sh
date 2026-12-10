@@ -35,7 +35,9 @@ mkdir -p "$STAGE/runtime/$VERSION/assets"
 cp "$ROOT/app/runtime/VERSION" "$STAGE/VERSION"
 cp "$ROOT/app/runtime/VERSION" "$STAGE/runtime/$VERSION/VERSION"
 cp "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/compat.py" \
-   "$ROOT/app/runtime/neroli_update.py" "$STAGE/runtime/$VERSION/"
+   "$ROOT/app/runtime/neroli_update.py" "$ROOT/app/runtime/neroli-icons.py" \
+   "$STAGE/runtime/$VERSION/"
+chmod 755 "$STAGE/runtime/$VERSION/neroli-icons.py"
 cp "$ROOT/app/runtime/assets/icon.png" "$ROOT/app/runtime/assets/screen.png" \
    "$STAGE/runtime/$VERSION/assets/"
 cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/neroli"

@@ -23,7 +23,7 @@ VERSION=$($SSH "$DEVICE" 'cat /data/banana/neroli/current 2>/dev/null' || true)
 LOG="$ROOT/artifacts/launcher-$VERSION-$(date +%Y%m%d-%H%M%S).log"
 
 shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"; }
-REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") sh -s"
+REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") VK_KMS_DUMP=$(shq "${VK_KMS_DUMP:-}") VK_KMS_DUMP_AT=$(shq "${VK_KMS_DUMP_AT:-}") sh -s"
 $SSH "$DEVICE" "$REMOTE" <<'EOF' | tee "$LOG"
 set -u
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }

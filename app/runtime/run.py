@@ -16,9 +16,12 @@ EasyCast; NEROLI_DRIVER names another copy for development.
 """
 from __future__ import annotations
 
+import ctypes
 import datetime
+import filecmp
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -45,6 +48,7 @@ EXIT_DRIVER = 2
 EXIT_GAME = 3
 EXIT_RUN = 4
 EXIT_LOCK = 5
+EXIT_INSTALL = 6
 
 
 def run(args, timeout=15):
@@ -105,7 +109,9 @@ def choose_game(argv: list[str], log: Log) -> Path | None:
     """The game to start, or None: the frontend then shows its own picker."""
     if argv:
         game = Path(argv[0])
-    elif os.environ.get('BANANA_ROM'):
+    elif os.environ.get('BANANA_ROM') and not (
+            Path(os.environ['BANANA_ROM']).suffix.lower() == '.sh' and
+            Path(os.environ['BANANA_ROM']).parent == Path('/data/store/tiles')):
         game = Path(os.environ['BANANA_ROM'])
     else:
         found = sorted(p for p in ROM_DIR.rglob('*')
@@ -292,14 +298,99 @@ def ensure_icons() -> None:
         pass
 
 
+CARD_FONT_DIR = ROM_DIR / 'fonts'
+
+
+def valid_shared_font(path: Path) -> bool:
+    """A shared_font.bin is a 0x80-byte header followed by a BCFNT archive."""
+    try:
+        with path.open('rb') as f:
+            head = f.read(0x90)
+    except OSError:
+        return False
+    if len(head) < 0x90:
+        return False
+    if head[0x80:0x84] not in (b'CFNT', b'CFNU'):
+        return False
+    size = int.from_bytes(head[8:12], 'little')
+    return size == 0 or path.stat().st_size == size + 0x80
+
+
+def install_card_font(log: Log) -> None:
+    """A font copied to roms/3ds/fonts needs no SSH: install it at launch."""
+    for source in (CARD_FONT_DIR / 'shared_font.bin', ROM_DIR / 'shared_font.bin'):
+        if not source.is_file():
+            continue
+        if not valid_shared_font(source):
+            log('CV-410 ignored invalid font ' + str(source))
+            continue
+        for target in (USER / 'system' / 'shared_font.bin',
+                       USER / 'save' / 'Azahar' / 'sysdata' / 'shared_font.bin'):
+            try:
+                if target.is_file() and filecmp.cmp(source, target, shallow=False):
+                    continue
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(source, target)
+                log('CV-411 installed font from card: ' + str(source))
+            except OSError as exc:
+                log('CV-410 could not copy font: ' + str(exc))
+
+
+def install_shared_font() -> None:
+    """A user-supplied Chinese/Korean font in userdata/system is copied to the
+    core's sysdata before launch.  The ACG/3DS shared font is not shipped."""
+    source = USER / 'system' / 'shared_font.bin'
+    target = USER / 'save' / 'Azahar' / 'sysdata' / 'shared_font.bin'
+    if not source.is_file():
+        return
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if not target.is_file() or source.stat().st_mtime_ns > target.stat().st_mtime_ns:
+            shutil.copy2(source, target)
+    except OSError:
+        pass
+
+
+def install_cia(game: Path, log: Log) -> int:
+    """Install a .cia into the emulated NAND; the core exports the installer."""
+    log.step = ('CV-400', 'the CIA did not install')
+    log('CV-400 installing CIA ' + str(game))
+    if not game.is_file():
+        log.fail('CV-400', 'CIA not found: ' + str(game))
+        return EXIT_INSTALL
+    if not CORE.is_file():
+        log.fail('CV-400', 'core missing: ' + str(CORE))
+        return EXIT_INSTALL
+    os.environ['NEROLI_SAVE'] = str(USER / 'save')
+    try:
+        library = ctypes.CDLL(str(CORE))
+        install = library.neroli_install_cia
+        install.argtypes = [ctypes.c_char_p]
+        install.restype = ctypes.c_int
+        result = install(str(game).encode('utf-8'))
+    except (OSError, AttributeError) as exc:
+        log.fail('CV-400', 'CIA installer unavailable', str(exc))
+        return EXIT_INSTALL
+    if result == 0:
+        log('CV-401 installed ' + str(game))
+        return 0
+    log.fail('CV-401', 'CIA install failed (code %d)' % result)
+    return EXIT_INSTALL
+
+
 def main(argv: list[str]) -> int:
     log = Log()
     log('Neroli ' + VERSION + '; ' + datetime.datetime.now().isoformat())
+    install_card_font(log)
+    install_shared_font()
     ensure_icons()
     log.step = ('CV-100', 'requires root')
     if os.geteuid() != 0:
         log.fail('CV-100', 'the app must run as root (it loads a kernel module)')
         return EXIT_DRIVER
+
+    if argv and Path(argv[0]).suffix.lower() == '.cia':
+        return install_cia(Path(argv[0]), log)
 
     try:
         driver = find_driver()

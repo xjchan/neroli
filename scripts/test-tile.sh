@@ -15,7 +15,7 @@ PADSEQ=
 SSH="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -i $KEY"
 LOG="$ROOT/artifacts/tile-$(date +%Y%m%d-%H%M%S).log"
 
-$SSH "$DEVICE" "WAIT=$WAIT PADSEQ=$PADSEQ sh -s" <<'EOF' | tee "$LOG"
+$SSH "$DEVICE" "WAIT=$WAIT PADSEQ=$PADSEQ STORE=${STORE:-} VK_KMS_DUMP=${VK_KMS_DUMP:-} sh -s" <<'EOF' | tee "$LOG"
 set -u
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }
 menu_resume() {
@@ -45,8 +45,12 @@ rm -f /tmp/pad-node.txt
 i=0
 while [ ! -s /tmp/pad-node.txt ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
 export VK_KMS_INPUT=$(cat /tmp/pad-node.txt 2>/dev/null)
-echo "tile: /data/store/tiles/Neroli.sh (input $VK_KMS_INPUT)"
-/data/store/tiles/Neroli.sh &
+echo "tile: /data/store/tiles/Neroli.sh (input $VK_KMS_INPUT, store ${STORE:-0})"
+if [ "${STORE:-0}" = 1 ]; then
+    /usr/libexec/banana/run-store-app /data/store/tiles/Neroli.sh &
+else
+    /data/store/tiles/Neroli.sh &
+fi
 APP=$!
 i=0
 while [ "$i" -lt "$WAIT" ] && kill -0 "$APP" 2>/dev/null; do sleep 1; i=$((i + 1)); done

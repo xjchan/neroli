@@ -8,6 +8,8 @@ What the app installs as `/data/banana/neroli/runtime/<version>/`:
 - `neroli_update.py` — installer, also the Store's `setup` hook.
 - `VERSION` — the app version.
 - `assets/` — pictures the installer puts on the tile.
+- `run.py` also handles a `.cia` argument by installing it into the emulated
+  NAND; the picker offers the same for a picked `.cia`.
 
 Binaries are not committed: `neroli_vk.so` is built from the Azahar core source
 and the `neroli` frontend from this repository (`output/vulkan-feasibility/vk_kms.c`); the

@@ -288,7 +288,7 @@ def tile(dest: Path, version: str, assets: Path, tiles: Path) -> Path | None:
                      '# Neroli, written by the app\'s installer (an update writes it again)\n'
                      'R=%s\n'
                      'V=$(cat "$R/current" 2>/dev/null)\n'
-                     'exec python3 "$R/runtime/$V/run.py" "$@"\n' % dest)
+                     'exec python3 "$R/runtime/$V/run.py"\n' % dest)
     entry.chmod(0o755)
 
     gl_path = folder / 'gamelist.xml'
@@ -331,7 +331,7 @@ def install(source: Path, dest: Path, tiles: Path, version: str | None,
             legacy: Path | None = None) -> dict:
     version = version or package_version(source)
     runtime = source / 'runtime' / version
-    for name in ('neroli', 'neroli_vk.so', 'run.py', 'compat.py'):
+    for name in ('neroli', 'neroli_vk.so', 'run.py', 'compat.py', 'neroli-icons.py'):
         if not (runtime / name).is_file():
             raise RuntimeError('package is incomplete: runtime/%s/%s is missing' % (version, name))
 

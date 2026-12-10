@@ -5,4 +5,4 @@
 R=/data/banana/neroli
 V=$(cat "$R/current" 2>/dev/null)
 [ -f "$R/runtime/$V/run.py" ] || V=$(cat "$R/previous" 2>/dev/null)
-exec python3 "$R/runtime/$V/run.py" "$@"
+exec python3 "$R/runtime/$V/run.py"

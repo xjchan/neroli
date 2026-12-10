@@ -32,16 +32,13 @@ def icon(size=256):
 
 
 def screen(width=640, height=480):
+    """The Store/tile art: the banana mark, not a fake pair of screens."""
     image = Image.new('RGB', (width, height), '#0b1118')
     draw = ImageDraw.Draw(image)
-    # the two panels on one wall of light
-    rounded(draw, (36, 34, 604, 300), 22, '#2f6f9f', '#79c7ff', 4)
-    rounded(draw, (36, 318, 604, 446), 22, '#e8eef4', '#9fb4c8', 4)
-    draw.text((320, 150), 'NEROLI', font=font(60), fill='#ffffff', anchor='mm')
-    draw.text((320, 220), 'Nintendo 3DS · Vulkan · two screens', font=font(24),
-              fill='#d6ecff', anchor='mm')
-    draw.text((320, 382), 'Mali-G52 driver · Panfrost restored on exit',
-              font=font(18), fill='#1d3a54', anchor='mm')
+    rounded(draw, (72, 30, 568, 398), 44, '#f7f0dc', '#d9c99d', 3)
+    mark = icon(320)
+    image.paste(mark, (160, 54), mark)
+    draw.text((320, 438), 'NEROLI', font=font(34), fill='#ffcf33', anchor='mm')
     return image
 
 

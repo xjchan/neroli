@@ -92,3 +92,30 @@ Notes:
   400x480 split, and the panels showed wrong crops.  It stays `off`.
 - The settings screen draws the same 8x8 font as the picker; CJK labels are
   not available.
+
+## Chinese/Korean fonts
+
+Azahar's built-in shared font is Latin/Japanese only.  Some Chinese fan
+translations need the ACG/Chinese or Korean 3DS shared font, otherwise their
+text renders as garbage.  Put the user's `shared_font.bin` (the same file the
+3DS font tool uses) in:
+
+```text
+userdata/system/shared_font.bin
+```
+
+`run.py` copies it to the core's sysdata (`userdata/save/Azahar/sysdata/`) at
+launch; the core prefers it over the built-in font.  The file is user-supplied
+and is not part of the package.
+
+### Installing a font from the card
+
+Copy the font tool's `shared_font.bin` to:
+
+```text
+roms/3ds/fonts/shared_font.bin
+```
+
+Then start Neroli once.  `run.py` validates it and copies it to
+`userdata/system/shared_font.bin` and the core's `sysdata`; no SSH is needed.
+The same works with `roms/3ds/shared_font.bin`.

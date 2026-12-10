@@ -1620,7 +1620,7 @@ static int pick_scan(void) {
         const char *dot = strrchr(e->d_name, '.');
         if (!dot) continue;
         int wanted = 0;
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 4; i++)
             if (!strcasecmp(dot, exts[i])) wanted = 1;
         if (!wanted) continue;
         char path[600];
@@ -1632,6 +1632,13 @@ static int pick_scan(void) {
     }
     closedir(d);
     qsort(pick_paths, pick_count, sizeof(pick_paths[0]), pick_cmp);
+    /* A permanent install row, so there is always a CIA option even with no
+     * CIA in the card's root and no games. */
+    if (pick_count < PICK_MAX) {
+        memmove(pick_paths + 1, pick_paths, (size_t)pick_count * sizeof(pick_paths[0]));
+        pick_paths[0] = strdup("@install");
+        if (pick_paths[0]) pick_count++;
+    }
     return pick_count;
 }
 
@@ -1850,28 +1857,32 @@ static void pick_draw(int sel, int *top) {
     pick_fill(pick_rgb(0x19, 0x18, 0x20));
     pick_rect(0, 0, (int)pick_w, 58, pick_rgb(0x17, 0x16, 0x1c));
     pick_text_utf8_center(10, 2, pick_rgb(0xff, 0xe6, 0x8a), "NEROLI");
-    if (!pick_count) {
-        pick_text_small_center(200, pick_rgb(0xff, 0xe6, 0x8a), Tr("roms/3ds 里没有游戏"));
-        pick_text_small_center(226, pick_rgb(0xa9, 0xc3, 0xc2),
-                               Tr("把 .3ds、.cci 或 .cxi 游戏放进去再试"));
-    } else {
-        pick_text_small_center(68, pick_rgb(0xa9, 0xc3, 0xc2), Tr("Nintendo 3DS - 选择游戏"));
-        for (int i = *top; i < *top + visible && i < pick_count; i++) {
-            int y = y0 + (i - *top) * line_height;
-            if (i == sel) pick_rect(16, y - 5, (int)pick_w - 32, line_height - 2,
-                                    pick_rgb(0xf0, 0xb4, 0x29));
+    pick_text_small_center(68, pick_rgb(0xa9, 0xc3, 0xc2), Tr("Nintendo 3DS - 游戏 / CIA"));
+    for (int i = *top; i < *top + visible && i < pick_count; i++) {
+        int y = y0 + (i - *top) * line_height;
+        if (i == sel) pick_rect(16, y - 5, (int)pick_w - 32, line_height - 2,
+                                pick_rgb(0xf0, 0xb4, 0x29));
+        char line[96];
+        if (i == 0) {
+            utf8_truncate(line, sizeof(line), "INSTALL CIA...", 30);
+        } else {
             const char *name = strrchr(pick_paths[i], '/');
             name = name ? name + 1 : pick_paths[i];
-            char line[96];
             utf8_truncate(line, sizeof(line), name, 30);
-            pick_text_utf8(28, y, 1, i == sel ? pick_rgb(0x17, 0x16, 0x1c)
-                                             : pick_rgb(0xd5, 0xcf, 0xc2), line);
         }
-        if (*top > 0) pick_text((int)pick_w - 26, y0, 1, pick_rgb(0x80, 0x96, 0xaa), "^");
-        if (*top + visible < pick_count)
-            pick_text((int)pick_w - 26, y0 + visible * line_height, 1,
-                      pick_rgb(0x80, 0x96, 0xaa), "v");
+        pick_text_utf8(28, y, 1, i == sel ? pick_rgb(0x17, 0x16, 0x1c)
+                                         : pick_rgb(0xd5, 0xcf, 0xc2), line);
     }
+    if (pick_count <= 1) {
+        pick_text_small_center(300, pick_rgb(0xa9, 0xc3, 0xc2),
+                               "Put .cia files in /data/roms/3ds/cia");
+        pick_text_small_center(326, pick_rgb(0xa9, 0xc3, 0xc2),
+                               "Then choose INSTALL CIA");
+    }
+    if (*top > 0) pick_text((int)pick_w - 26, y0, 1, pick_rgb(0x80, 0x96, 0xaa), "^");
+    if (*top + visible < pick_count)
+        pick_text((int)pick_w - 26, y0 + visible * line_height, 1,
+                  pick_rgb(0x80, 0x96, 0xaa), "v");
     pick_text_small_center((int)pick_h - 26, pick_rgb(0xa3, 0x9d, 0x8e),
                            Tr("上下选择   A 启动   START 设置   B 返回"));
 }
@@ -3152,6 +3163,68 @@ done:
     return 0;
 }
 
+static int pick_install(const char *path) {
+    const char *core_path = getenv("NEROLI_CORE");
+    if (!core_path) core_path = "/usr/lib/peel/azahar_libretro.so";
+    pick_fill(pick_rgb(0x0b, 0x11, 0x18));
+    pick_text(36, 160, 2, pick_rgb(0xff, 0xcf, 0x33), "INSTALLING CIA...");
+    pick_text(36, 220, 1, pick_rgb(0xd6, 0xec, 0xff), path);
+    pick_show();
+    void *core = dlopen(core_path, RTLD_NOW | RTLD_LOCAL);
+    int (*install)(const char *) = NULL;
+    if (core) install = (int (*)(const char *))dlsym(core, "neroli_install_cia");
+    int rc = 5;
+    if (install) {
+        fprintf(stderr, "CIA: installing %s\n", path);
+        rc = install(path);
+    } else {
+        fprintf(stderr, "CIA: installer missing in %s\n", core_path);
+    }
+    pick_fill(pick_rgb(0x0b, 0x11, 0x18));
+    pick_text(36, 160, 2, rc == 0 ? pick_rgb(0x5e, 0xd8, 0x6a) : pick_rgb(0xff, 0x7a, 0x7a),
+              rc == 0 ? "INSTALLED" : "INSTALL FAILED");
+    pick_text(36, 220, 1, pick_rgb(0xd6, 0xec, 0xff), path);
+    pick_text(36, 260, 1, pick_rgb(0x9f, 0xb4, 0xc8), "Returning to the menu...");
+    pick_show();
+    sleep(3);
+    if (core) dlclose(core);
+    return rc;
+}
+
+static void pick_install_all(void) {
+    DIR *d = opendir("/data/roms/3ds/cia");
+    int count = 0;
+    if (d) {
+        struct dirent *e;
+        while ((e = readdir(d)) != NULL) {
+            const char *dot = strrchr(e->d_name, '.');
+            if (!dot || strcasecmp(dot, ".cia")) continue;
+            char path[600];
+            snprintf(path, sizeof(path), "/data/roms/3ds/cia/%s", e->d_name);
+            struct stat st;
+            if (stat(path, &st) != 0 || !S_ISREG(st.st_mode)) continue;
+            pick_install(path);
+            count++;
+        }
+        closedir(d);
+    }
+    if (!count) {
+        pick_fill(pick_rgb(0x0b, 0x11, 0x18));
+        pick_text(36, 160, 2, pick_rgb(0xff, 0xcf, 0x33), "NO CIA FOUND");
+        pick_text(36, 220, 1, pick_rgb(0xd6, 0xec, 0xff),
+                  "Put .cia files in /data/roms/3ds/cia");
+        pick_text(36, 250, 1, pick_rgb(0xd6, 0xec, 0xff),
+                  "Then choose Install CIA again");
+        pick_show();
+        sleep(3);
+    } else {
+        pick_fill(pick_rgb(0x0b, 0x11, 0x18));
+        pick_text(36, 160, 2, pick_rgb(0x5e, 0xd8, 0x6a), "CIA INSTALL DONE");
+        pick_show();
+        sleep(2);
+    }
+}
+
 static int kms_pick_game(char *out, size_t outsz) {
     if (kms_fd < 0 || !kms_find_outputs()) {
         fprintf(stderr, "PICK: no KMS output\n");
@@ -3218,7 +3291,19 @@ static int kms_pick_game(char *out, size_t outsz) {
             if (action == -1) { sel = (sel + pick_count - 1) % pick_count; pick_draw(sel, &top); pick_show(); }
             else if (action == 1) { sel = (sel + 1) % pick_count; pick_draw(sel, &top); pick_show(); }
             else if (action == 2) {
-                snprintf(out, outsz, "%s", pick_paths[sel]);
+                if (sel == 0) {
+                    pick_install_all();
+                    result = 0;
+                    goto done;
+                }
+                const char *chosen = pick_paths[sel];
+                size_t n = strlen(chosen);
+                if (n > 4 && !strcasecmp(chosen + n - 4, ".cia")) {
+                    pick_install(chosen);
+                    result = 0;
+                    goto done;
+                }
+                snprintf(out, outsz, "%s", chosen);
                 result = 1;
                 goto done;
             }
@@ -3273,6 +3358,27 @@ int main(int argc, char **argv) {
         rom = picked;
     }
     if (!rom) rom = "/data/roms/3ds/mario land.dec.3ds";
+    if (strlen(rom) > 4 && !strcasecmp(rom + strlen(rom) - 4, ".cia")) {
+        const char *core_path = getenv("NEROLI_CORE");
+        if (!core_path) core_path = "/usr/lib/peel/azahar_libretro.so";
+        void *install_core = dlopen(core_path, RTLD_NOW | RTLD_LOCAL);
+        if (!install_core) {
+            fprintf(stderr, "CIA: dlopen %s: %s\n", core_path, dlerror());
+            return 1;
+        }
+        int (*install)(const char *) =
+            (int (*)(const char *))dlsym(install_core, "neroli_install_cia");
+        if (!install) {
+            fprintf(stderr, "CIA: core has no installer\n");
+            dlclose(install_core);
+            return 1;
+        }
+        fprintf(stderr, "CIA: installing %s\n", rom);
+        int rc = install(rom);
+        fprintf(stderr, "CIA: result %d\n", rc);
+        dlclose(install_core);
+        return rc ? 1 : 0;
+    }
     state_dir_init(rom);
     const char *core_path = getenv("NEROLI_CORE");
     if (!core_path) core_path = "/usr/lib/peel/azahar_libretro.so";

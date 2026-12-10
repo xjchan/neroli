@@ -18,7 +18,13 @@ The app uses:
 ## Status
 
 The app runs: `neroli` shows the game on both panels through the Mali ICD at
-93–110 FPS, input and audio work, and the core shuts down cleanly.  The
+93–110 FPS, input and audio work, and the core shuts down cleanly.  For a
+Chinese fan translation, put its `shared_font.bin` in
+`roms/3ds/fonts/shared_font.bin`: Neroli installs it at launch, no SSH
+needed.  A `.cia` in
+`/data/roms/3ds` is listed by the picker as an installer: select it and it is
+installed into the emulated NAND (updates, DLC and system titles such as a
+Chinese shared font).  Encrypted CIAs must be decrypted first.  The
 installer writes `/data/banana/neroli` and a tile on the menu's Apps shelf, and
 points the 3DS shelf at the app; the same tile can open the app's own picker.
 The launcher refuses a Mali module built for another kernel, and the Mali blobs

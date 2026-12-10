@@ -8,6 +8,11 @@ characters vk_kms.c uses; run after changing the menu's strings.
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
+try:
+    from fontTools.ttLib import TTFont
+except ImportError:
+    TTFont = None
+
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "output/vulkan-feasibility/vk_kms.c"
 OUT = ROOT / "output/vulkan-feasibility/ui_font.h"
@@ -26,6 +31,19 @@ def main():
     chars = {chr(c) for c in range(0x20, 0x7F)}
     chars.update(ch for ch in text if ord(ch) > 0x7F)
     chars.update("节奏天国经典荟萃精选集简超巨星不愿透露姓名的网友")
+    # Game titles are not in vk_kms.c, so add every CJK/Japanese/fullwidth
+    # character Fusion Pixel actually covers.  Without this a Chinese ROM
+    # name draws as ?????? in the picker.
+    if TTFont is not None:
+        font = TTFont(str(CJK))
+        covered = set()
+        for table in font["cmap"].tables:
+            covered.update(table.cmap)
+        for cp in covered:
+            if (0x3000 <= cp <= 0x9FFF or 0x3040 <= cp <= 0x30FF or
+                    0xFF00 <= cp <= 0xFFEF or 0x2000 <= cp <= 0x206F or
+                    0x00A0 <= cp <= 0x00FF):
+                chars.add(chr(cp))
     chars.discard("\u3000")
     blob = bytearray()
     tables = {}
