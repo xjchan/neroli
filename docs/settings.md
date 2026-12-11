@@ -64,6 +64,7 @@ and apply at once.
 | `app_swap_screens` | `off`, `on` | `off` |
 | `app_stretch` | `off`, `on` | `off` |
 | `app_show_fps` | `off`, `on` | `off` |
+| `app_low_latency` | `off`, `on` | `off` |
 
 Touch: the bottom panel's touchscreen (Goodix on `fe5e0000.i2c`; `NEROLI_TOUCH`
 is `BANANA_TOUCH`, and `VK_KMS_TOUCH` overrides the node) is read as
@@ -85,6 +86,12 @@ Notes:
   top screen is on DSI-2, the bottom on DSI-1).
 - `app_show_fps` draws the frame rate (one decimal) in the top panel's corner
   while playing.
+- `app_low_latency` (for rhythm games) halves the ALSA audio buffer (170 ms to
+  85 ms) and makes the presenter wait for each frame's blit and flip it at
+  once, instead of flipping the previous frame: about one frame (~16.7 ms)
+  less display latency, at the cost of a repeated frame when a vblank is
+  missed. The `NEROLI_AUDIO_MS` and `NEROLI_AUDIO_FILL` variables still
+  override the audio side.
 - `app_stretch` fills each panel with its screen instead of keeping the screen's
   aspect ratio (black bars for the 5:3 top screen by default).
 - The core's screen upscaling (`citra_screen_upscaling`) is not offered: with
@@ -119,3 +126,24 @@ roms/3ds/fonts/shared_font.bin
 Then start Neroli once.  `run.py` validates it and copies it to
 `userdata/system/shared_font.bin` and the core's `sysdata`; no SSH is needed.
 The same works with `roms/3ds/shared_font.bin`.
+
+## Latency
+
+The sound path follows Peel's GL frontend: the core's audio is resampled to
+48 kHz into an ALSA buffer of 170 ms by default, kept about 80 ms full. The
+playback rate is nudged by +/-1% to absorb clock drift; when a hitch drains
+the buffer below 52 ms, a pitch period from recent output is inserted instead
+of letting the device underrun. A real underrun restarts with silence and a
+fade.
+
+- `NEROLI_AUDIO_MS` — the ALSA buffer in ms (5–500, default 170; 85 with
+  `app_low_latency`);
+- `NEROLI_AUDIO_FILL` — the target queue in 48 kHz frames (256 or more,
+  default 3840, i.e. 80 ms).
+
+`AUDIO: xrun` lines in the launcher log mean it really ran out of samples; the
+startup line and the final `AUDIO:` line report the buffer and queue settings.
+
+Input is read straight from evdev with no buffering, but the core samples it
+once a frame.  The presenter flips the previous frame, which adds about one
+frame (16.7 ms) of display latency.

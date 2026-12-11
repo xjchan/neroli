@@ -149,16 +149,14 @@ loads is **Azahar**.
 - FPS option: `app_show_fps` (帧数显示/Show FPS) draws the frame rate in the top
   panel's corner with the 18 px Pixelify UI font, white on a dark rounded plate
   (readable on bright game content).  The 36 px version was too large.
-- Audio: a dedicated audio thread (SCHED_FIFO 10) feeds an 8192-frame ring,
-  resamples with a slowly corrected ratio (clamped 0.996..1.004) and writes
-  ALSA (32728 Hz, 60 ms, blocking).  NEROLI_AUDIO_DEBUG showed the core's
-  production is correct: 204 audio frames/s = 32.6 k samples/s.  The earlier
-  "5% short" was the boot window before the audio device opens, not the core.
-  The only xruns left are at the game's loading: 0.16 s, 3.07 s, 3.35 s
-  against 214 ms load hitches (shader compiles); the remaining 22 s of the
-  test had 0 xruns.  The startup target is prefilled with 156 ms of silence;
-  a bigger startup buffer (300 ms+) would cover the load hitches at a latency
-  cost.  The startup xruns are the load, not the audio pipeline.
+- Audio (2026-12-16): follows Peel's GL frontend. The core's audio is resampled
+  to 48 kHz into a 170 ms ALSA buffer kept about 80 ms full; the playback rate
+  is nudged by +/-1% and a pitch period is inserted below the 52 ms low-water
+  mark. A real underrun restarts with silence and a fade. MK7 1x xruns fell
+  from 54 in 64.5 s (old ring thread) to 2; 3x/2x had 6 xruns in 45.3 s. The
+  low-latency mode halves the ALSA buffer (170 -> 85 ms). `NEROLI_AUDIO_MS` is
+  the ALSA buffer in ms (default 170); `NEROLI_AUDIO_FILL` is the 48 kHz target
+  queue in frames (default 3840).
 
 ## Core experiments (2026-12)
 

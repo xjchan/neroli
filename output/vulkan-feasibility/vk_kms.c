@@ -667,6 +667,17 @@ static void kms_show(VkImage src, VkImageLayout src_layout, VkFormat fmt,
         kms_front = drawing;
         kms_ready = -1;
         kms_spare = (drawing + 1) % 3;
+    } else if (app_flag("app_low_latency")) {
+        /* Low latency: wait for this frame's blit and flip it now, instead of
+         * flipping the previous frame.  One frame (~16.7 ms) less display
+         * latency; a missed vblank repeats the frame. */
+        vkWaitForFences(g_ctx.device, 1, &kms_fence[drawing], VK_TRUE, UINT64_MAX);
+        kms_fps_tick();
+        kms_overlay_fps(drawing);
+        kms_flip(drawing);
+        kms_front = drawing;
+        kms_ready = -1;
+        kms_spare = (drawing + 1) % 3;
     } else {
         kms_fps_tick();
         if (flip_target >= 0) kms_overlay_fps(flip_target);
@@ -916,6 +927,8 @@ static struct settings_option g_settings[] = {
     {"app_stretch", "拉伸填满", "Stretch", app_values, app_names, app_names_en,
      SETTING_COUNT(app_values), 0, SEC_APP},
     {"app_show_fps", "帧数显示", "Show FPS", app_values, app_names, app_names_en,
+     SETTING_COUNT(app_values), 0, SEC_APP},
+    {"app_low_latency", "低延迟模式", "Low latency", app_values, app_names, app_names_en,
      SETTING_COUNT(app_values), 0, SEC_APP},
 };
 #define SETTING_TOTAL ((int)(sizeof(g_settings) / sizeof(g_settings[0])))
@@ -1189,95 +1202,252 @@ static unsigned long g_audio_frames;
 static unsigned long g_audio_dropped;
 static unsigned long g_audio_xruns;
 static unsigned long g_audio_written;
+static unsigned long g_audio_stretched;
 static unsigned g_audio_rate = 32728;
 
-/* The audio thread: the core writes into a ring, the thread resamples it with a
- * slowly corrected ratio (the ring's fill) and writes the ALSA device. */
-#define AUD_RING 8192
-#define AUD_STARTUP_FILL 5120  /* 156 ms of silence while the game loads */
-static int16_t *aud_buf;
-static int aud_head, aud_tail;
-static pthread_mutex_t aud_lock = PTHREAD_MUTEX_INITIALIZER;
-static pthread_cond_t aud_cond = PTHREAD_COND_INITIALIZER;
-static pthread_t aud_thread;
-static volatile int aud_run;
-static double aud_phase = 1.0;
-static double aud_last_ratio = 1.0;
-static int16_t aud_prev[2];
+/* The core's audio callbacks only copy samples into this queue.  One dedicated
+ * thread runs the resampler and the ALSA writes, so the thread that drives the
+ * emulator never waits on the audio device. */
+#define AUDIO_QUEUE_FRAMES 8192
+static int16_t aq_buf[2 * AUDIO_QUEUE_FRAMES];
+static unsigned aq_head, aq_tail;
+static pthread_mutex_t aq_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t aq_cond = PTHREAD_COND_INITIALIZER;
+static pthread_t aq_thread;
+static volatile int aq_run;
 
-static void audio_write(const int16_t *d, size_t f) {
-    size_t done = 0;
-    while (done < f && aud_run) {
-        snd_pcm_sframes_t n = snd_pcm_writei(audio_pcm, d + done * 2, f - done);
-        if (n == -EAGAIN) { snd_pcm_wait(audio_pcm, 100); continue; }
-        if (n < 0) {
-            g_audio_xruns++;
-            fprintf(stderr, "AUDIO: xrun %lu (%s) at %lu out frames (%.2f s)\n", g_audio_xruns,
-                    snd_strerror((int)n), g_audio_written, g_audio_written / (double)g_audio_rate);
-            if (snd_pcm_recover(audio_pcm, (int)n, 1) < 0) { g_audio_dropped += f - done; break; }
-            continue;
+/* Audio playback follows the Peel GL frontend: resample the core's sound to
+ * 48 kHz and keep a 170 ms ALSA buffer about 80 ms full. Small clock drift is
+ * absorbed by a +/-1% playback rate. When a longer emulation hitch drains the
+ * buffer below 52 ms, one pitch period from the recent output is inserted
+ * rather than letting ALSA underrun; a real underrun restarts with silence and
+ * a fade. */
+static double a_in_rate = 32728.0, a_pos;
+static int16_t a_prev[2];
+static int16_t a_hist[2 * 2048];
+static int a_hn, a_fade, a_since, a_grain;
+static snd_pcm_uframes_t a_buf;
+static long a_target, a_low, a_fill;
+static double a_last_ratio = 1.0;
+
+static void audio_restart(int err) {
+    static const int16_t z[2 * 1024];
+    if (err) {
+        g_audio_xruns++;
+        fprintf(stderr, "AUDIO: xrun %lu (%s) at %lu out frames (%.2f s)\n", g_audio_xruns,
+                snd_strerror(err), g_audio_written, g_audio_written / 48000.0);
+        snd_pcm_recover(audio_pcm, err, 1);
+    }
+    a_pos = 0.0;
+    a_prev[0] = a_prev[1] = 0;
+    long want = a_low;
+    while (want > 0) {
+        snd_pcm_sframes_t n = snd_pcm_writei(audio_pcm, z, want > 1024 ? 1024 : want);
+        if (n <= 0) break;
+        want -= n;
+    }
+    a_fill = a_low - want;
+    a_hn = 0;
+    a_fade = 128;
+    a_since = 0;
+    a_grain = 0;
+}
+
+/* Write decoded output to ALSA. Partial writes are dropped when the device is
+ * full; an underrun is handled by audio_restart(). */
+static void a_write(const int16_t *s, int n, int real) {
+    snd_pcm_sframes_t w = snd_pcm_writei(audio_pcm, s, n);
+    if (w == -EPIPE || w == -ESTRPIPE) { audio_restart((int)w); return; }
+    if (w < 0) w = 0;
+    if (w < n) g_audio_dropped += (unsigned long)(n - w);
+    a_fill += w;
+    if (real) a_since += (int)w;
+    g_audio_written += (unsigned long)w;
+    n = (int)w;
+    if (!n) return;
+    if (n >= 2048) {
+        memcpy(a_hist, s + 2 * (n - 2048), sizeof a_hist);
+        a_hn = 2048;
+        return;
+    }
+    if (a_hn + n > 2048) {
+        int d = a_hn + n - 2048;
+        memmove(a_hist, a_hist + 2 * d, 4 * (a_hn - d));
+        a_hn -= d;
+    }
+    memcpy(a_hist + 2 * a_hn, s, 4 * n);
+    a_hn += n;
+}
+
+/* Insert one pitch period of already played output, with a crossfade. */
+static void audio_stretch(void) {
+    enum { W = 192, KMIN = 384, KMAX = 1200 };
+    static int16_t g[2 * KMAX];
+    if (a_hn < KMAX + W) return;
+    const int16_t *e = a_hist + 2 * a_hn, *a = e - 2 * W;
+    long best = 0x7fffffff;
+    int bk = 0;
+    for (int k = KMIN; k <= KMAX; k += 2) {
+        const int16_t *b = a - 2 * k;
+        long sad = 0;
+        for (int i = 0; i < 2 * W && sad < best; i += 4)
+            sad += abs(a[i] - b[i]) + abs(a[i + 1] - b[i + 1]);
+        sad += 16L * (abs(e[-2] - b[2 * W]) + abs(e[-1] - b[2 * W + 1]));
+        if (sad < best) { best = sad; bk = k; }
+    }
+    memcpy(g, e - 2 * bk, 4 * bk);
+    for (int ch = 0; ch < 2; ++ch) {
+        int delta = e[ch - 2] - g[ch];
+        for (int i = 0; i < 48; ++i) {
+            int v = g[2 * i + ch] + delta * (48 - i) / 48;
+            g[2 * i + ch] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
         }
-        done += (size_t)n;
-        g_audio_written += (unsigned long)n;
+    }
+    long before = a_fill;
+    a_write(g, bk, 0);
+    if (a_fill > before) {
+        g_audio_stretched += (unsigned long)(a_fill - before);
+        a_since = 0;
+        a_grain = bk;
     }
 }
 
-static int audio_resample(const int16_t *in, int n, int16_t *out, int max, double ratio) {
-    const double step = 1.0 / ratio;
-    int o = 0;
-    for (int i = 0; i < n; i++) {
-        while (aud_phase < 1.0) {
-            if (o >= max) break;
-            const double t = aud_phase;
-            out[o * 2] = (int16_t)(aud_prev[0] + (in[i * 2] - aud_prev[0]) * t);
-            out[o * 2 + 1] = (int16_t)(aud_prev[1] + (in[i * 2 + 1] - aud_prev[1]) * t);
-            o++;
-            aud_phase += step;
-        }
-        aud_phase -= 1.0;
-        aud_prev[0] = in[i * 2];
-        aud_prev[1] = in[i * 2 + 1];
+static void audio_open(double rate) {
+    a_in_rate = rate;
+    if (snd_pcm_open(&audio_pcm, "default", SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0) {
+        fprintf(stderr, "AUDIO: snd_pcm_open failed: %s\n", snd_strerror(-1));
+        audio_pcm = NULL;
+        return;
     }
-    return o;
+    const bool low_latency = app_flag("app_low_latency");
+    int buffer_ms = low_latency ? 85 : 170;
+    const char *audio_ms = getenv("NEROLI_AUDIO_MS");
+    if (audio_ms && *audio_ms) buffer_ms = atoi(audio_ms);
+    if (buffer_ms < 5) buffer_ms = 5;
+    if (buffer_ms > 500) buffer_ms = 500;
+    snd_pcm_uframes_t bs = (snd_pcm_uframes_t)buffer_ms * 48, per = 480;
+    snd_pcm_hw_params_t *hp;
+    snd_pcm_hw_params_alloca(&hp);
+    unsigned r = 48000;
+    int ok = 0;
+    if (snd_pcm_hw_params_any(audio_pcm, hp) >= 0 &&
+        snd_pcm_hw_params_set_access(audio_pcm, hp, SND_PCM_ACCESS_RW_INTERLEAVED) >= 0 &&
+        snd_pcm_hw_params_set_format(audio_pcm, hp, SND_PCM_FORMAT_S16_LE) >= 0 &&
+        snd_pcm_hw_params_set_channels(audio_pcm, hp, 2) >= 0 &&
+        snd_pcm_hw_params_set_rate_near(audio_pcm, hp, &r, 0) >= 0 && r == 48000 &&
+        snd_pcm_hw_params_set_buffer_size_near(audio_pcm, hp, &bs) >= 0) {
+        snd_pcm_hw_params_set_period_size_near(audio_pcm, hp, &per, 0);
+        ok = snd_pcm_hw_params(audio_pcm, hp) >= 0;
+    }
+    if (!ok && snd_pcm_set_params(audio_pcm, SND_PCM_FORMAT_S16_LE,
+                                  SND_PCM_ACCESS_RW_INTERLEAVED, 2, 48000, 1,
+                                  (unsigned)buffer_ms * 1000u) < 0) {
+        fprintf(stderr, "AUDIO: snd_pcm_set_params: %s\n", snd_strerror(-1));
+        snd_pcm_close(audio_pcm);
+        audio_pcm = NULL;
+        return;
+    }
+    snd_pcm_get_params(audio_pcm, &a_buf, &per);
+    snd_pcm_sw_params_t *sp;
+    snd_pcm_sw_params_alloca(&sp);
+    if (snd_pcm_sw_params_current(audio_pcm, sp) >= 0) {
+        snd_pcm_sw_params_set_start_threshold(audio_pcm, sp, 1);
+        snd_pcm_sw_params(audio_pcm, sp);
+    }
+    a_target = 80 * 48;
+    const char *fill_env = getenv("NEROLI_AUDIO_FILL");
+    if (fill_env && *fill_env) a_target = atol(fill_env);
+    if (a_target < 256) a_target = 256;
+    a_low = a_target * 52 / 80;
+    if (a_target > (long)a_buf / 2) {
+        a_target = (long)a_buf / 2;
+        a_low = a_target * 5 / 8;
+    }
+    fprintf(stderr,
+            "AUDIO: ALSA 48000 Hz, buffer %lu frames (%.0f ms), period %lu, target %ld ms, low %ld ms\n",
+            (unsigned long)a_buf, a_buf / 48.0, (unsigned long)per, a_target / 48, a_low / 48);
+    audio_restart(0);
 }
 
-static void *audio_thread(void *arg) {
+/* Peel-style queue: resample to 48 kHz, correct clock drift toward a_target and
+ * stretch when the buffer falls below a_low. */
+static size_t audio_batch(const int16_t *d, size_t n) {
+    if (!audio_pcm || !n) return n;
+    static int16_t out[2 * 2048];
+    snd_pcm_sframes_t av = snd_pcm_avail(audio_pcm);
+    if (av < 0) {
+        audio_restart((int)av);
+        av = snd_pcm_avail(audio_pcm);
+        if (av < 0) return n;
+    }
+    a_fill = (long)a_buf - (long)av;
+    double e = (double)(a_fill - a_target) / (double)a_target;
+    e = e < -1 ? -1 : e > 1 ? 1 : e;
+    double rate = 1.0 + 0.01 * e;
+    double step = a_in_rate / 48000.0 * rate;
+    a_last_ratio = rate;
+    size_t o = 0;
+    double p = a_pos;
+    for (;;) {
+        long i = (long)(p < 0 ? -1 : p);
+        if (i + 1 >= (long)n) break;
+        double f = p - i;
+        const int16_t *x = i < 0 ? a_prev : d + 2 * i;
+        const int16_t *y = d + 2 * (i + 1);
+        int l = (int)(x[0] + (y[0] - x[0]) * f);
+        int r = (int)(x[1] + (y[1] - x[1]) * f);
+        if (a_fade) {
+            l = l * (128 - a_fade) / 128;
+            r = r * (128 - a_fade) / 128;
+            a_fade--;
+        }
+        out[2 * o] = (int16_t)l;
+        out[2 * o + 1] = (int16_t)r;
+        p += step;
+        if (++o == 2048) {
+            a_write(out, (int)o, 1);
+            o = 0;
+        }
+    }
+    a_pos = p - (double)n;
+    a_prev[0] = d[2 * n - 2];
+    a_prev[1] = d[2 * n - 1];
+    if (o) a_write(out, (int)o, 1);
+    if (a_fill < a_low && a_since >= a_grain) audio_stretch();
+    return n;
+}
+
+/* Consumer side of the audio queue.  Only this thread touches the ALSA device
+ * and the resampler state; the libretro callbacks just enqueue samples. */
+static void *audio_thread_fn(void *arg) {
     (void)arg;
-    /* Run the audio thread above the emulation: during the game's loading
-     * hitches the mixer must still feed ALSA, or the device underruns. */
+    (void)pthread_setname_np(pthread_self(), "neroli-audio");
     struct sched_param sp;
-    memset(&sp, 0, sizeof(sp));
+    memset(&sp, 0, sizeof sp);
     sp.sched_priority = 10;
     const int rt = pthread_setschedparam(pthread_self(), SCHED_FIFO, &sp);
     if (rt != 0)
         fprintf(stderr, "AUDIO: SCHED_FIFO failed: %s (still running)\n", strerror(rt));
-    int16_t in[1024 * 2], out[2048 * 2];
-    while (aud_run) {
-        pthread_mutex_lock(&aud_lock);
-        while (aud_run && aud_head - aud_tail < 256) pthread_cond_wait(&aud_cond, &aud_lock);
-        if (!aud_run) { pthread_mutex_unlock(&aud_lock); break; }
-        int n = aud_head - aud_tail;
-        if (n > 1024) n = 1024;
+    int16_t in[2 * 1024];
+    while (aq_run) {
+        pthread_mutex_lock(&aq_lock);
+        while (aq_run && aq_head == aq_tail)
+            pthread_cond_wait(&aq_cond, &aq_lock);
+        if (!aq_run) { pthread_mutex_unlock(&aq_lock); break; }
+        const unsigned avail = aq_head - aq_tail;
+        const int n = avail > 1024u ? 1024 : (int)avail;
         for (int i = 0; i < n; i++) {
-            const int idx = (aud_tail + i) % AUD_RING;
-            in[i * 2] = aud_buf[idx * 2];
-            in[i * 2 + 1] = aud_buf[idx * 2 + 1];
+            const unsigned idx = (aq_tail + (unsigned)i) % AUDIO_QUEUE_FRAMES;
+            in[i * 2] = aq_buf[idx * 2];
+            in[i * 2 + 1] = aq_buf[idx * 2 + 1];
         }
-        aud_tail += n;
-        const int fill = aud_head - aud_tail;
-        pthread_cond_broadcast(&aud_cond);
-        pthread_mutex_unlock(&aud_lock);
-        const bool boot = g_app_start && (now_ms() - (double)g_app_start) < 6000.0;
-        const double target = boot ? (double)AUD_STARTUP_FILL : AUD_RING / 4.0;
-        double ratio = 1.0 + 0.03 * ((double)fill - target) / target;
-        if (ratio < 0.996) ratio = 0.996;
-        if (ratio > 1.004) ratio = 1.004;
-        aud_last_ratio = ratio;
-        const int o = audio_resample(in, n, out, 2048, ratio);
-        if (o > 0) audio_write(out, (size_t)o);
+        aq_tail += (unsigned)n;
+        pthread_mutex_unlock(&aq_lock);
+        audio_batch(in, (size_t)n);
     }
     return NULL;
 }
+
 static int input_fd = -1;
 static int16_t pad_state[16];
 static int axis_x, axis_y, axis_rx, axis_ry;   /* raw evdev values */
@@ -1380,54 +1550,46 @@ static void audio_cb(int16_t l, int16_t r) {
 }
 
 static size_t audio_batch_cb(const int16_t *d, size_t f) {
-    if (!audio_pcm) return f;
-    pthread_mutex_lock(&aud_lock);
-    while (aud_run && AUD_RING - (aud_head - aud_tail) < (int)f)
-        pthread_cond_wait(&aud_cond, &aud_lock);
-    int space = AUD_RING - (aud_head - aud_tail);
-    if ((int)f > space) f = (size_t)(space > 0 ? space : 0);
-    for (size_t i = 0; i < f; i++) {
-        const int idx = (aud_head + (int)i) % AUD_RING;
-        aud_buf[idx * 2] = d[i * 2];
-        aud_buf[idx * 2 + 1] = d[i * 2 + 1];
-    }
-    aud_head += (int)f;
     g_audio_frames += (unsigned long)f;
-    pthread_cond_broadcast(&aud_cond);
-    pthread_mutex_unlock(&aud_lock);
+    if (!audio_pcm || !aq_run || !f) return f;
+    pthread_mutex_lock(&aq_lock);
+    if (aq_run) {
+        const unsigned used = aq_head - aq_tail;
+        const unsigned space = used < AUDIO_QUEUE_FRAMES ? AUDIO_QUEUE_FRAMES - used : 0;
+        const size_t n = f < space ? f : space;
+        for (size_t i = 0; i < n; i++) {
+            const unsigned idx = (aq_head + (unsigned)i) % AUDIO_QUEUE_FRAMES;
+            aq_buf[idx * 2] = d[i * 2];
+            aq_buf[idx * 2 + 1] = d[i * 2 + 1];
+        }
+        aq_head += (unsigned)n;
+        if (n < f) g_audio_dropped += (unsigned long)(f - n);
+        if (n) pthread_cond_signal(&aq_cond);
+    }
+    pthread_mutex_unlock(&aq_lock);
     return f;
 }
 
 static void audio_init(void) {
-    if (snd_pcm_open(&audio_pcm, "default", SND_PCM_STREAM_PLAYBACK, 0) < 0) {
-        fprintf(stderr, "AUDIO: snd_pcm_open failed: %s\n", snd_strerror(-1));
-        audio_pcm = NULL;
-        return;
-    }
-    int r = snd_pcm_set_params(audio_pcm, SND_PCM_FORMAT_S16_LE,
-                               SND_PCM_ACCESS_RW_INTERLEAVED, 2, g_audio_rate, 1, 60000);
-    if (r < 0) {
-        fprintf(stderr, "AUDIO: snd_pcm_set_params: %s\n", snd_strerror(r));
-        snd_pcm_close(audio_pcm);
-        audio_pcm = NULL;
-        return;
-    }
-    snd_pcm_nonblock(audio_pcm, 0);
-    aud_buf = calloc((size_t)AUD_RING * 2, sizeof(int16_t));
-    /* Start with 156 ms of silence in the ring: the game's loading hitches
-     * (200 ms+ shader compiles) happen before it produces its own audio. */
-    aud_head = AUD_STARTUP_FILL;
-    aud_tail = 0;
-    aud_run = 1;
-    if (pthread_create(&aud_thread, NULL, audio_thread, NULL) != 0) {
+    audio_open((double)g_audio_rate);
+    if (!audio_pcm) return;
+    aq_head = aq_tail = 0;
+    aq_run = 1;
+    if (pthread_create(&aq_thread, NULL, audio_thread_fn, NULL) != 0) {
         fprintf(stderr, "AUDIO: no thread\n");
-        free(aud_buf);
-        aud_buf = NULL;
+        aq_run = 0;
         snd_pcm_close(audio_pcm);
         audio_pcm = NULL;
-        return;
     }
-    fprintf(stderr, "AUDIO: ALSA default %u Hz, ring + resampling (60 ms)\n", g_audio_rate);
+}
+
+static void audio_shutdown(void) {
+    if (!aq_run) return;
+    pthread_mutex_lock(&aq_lock);
+    aq_run = 0;
+    pthread_cond_broadcast(&aq_cond);
+    pthread_mutex_unlock(&aq_lock);
+    pthread_join(aq_thread, NULL);
 }
 
 static int16_t *input_slot(unsigned id) {
@@ -3473,20 +3635,15 @@ int main(int argc, char **argv) {
             g_frames ? g_kms_blit_ms / g_frames : 0.0,
             g_frames ? (g_kms_ms - g_kms_wait_ms - g_kms_blit_ms) / g_frames : 0.0);
     fprintf(stderr, "KMS: busy=%d timeout=%d\n", kms_busy_count, kms_timeout_count);
+    audio_shutdown();
     if (audio_pcm) {
-        aud_run = 0;
-        pthread_mutex_lock(&aud_lock);
-        pthread_cond_broadcast(&aud_cond);
-        pthread_mutex_unlock(&aud_lock);
-        pthread_join(aud_thread, NULL);
         snd_pcm_drain(audio_pcm);
         snd_pcm_close(audio_pcm);
         audio_pcm = NULL;
-        fprintf(stderr, "AUDIO: %lu in, %lu out (%.1f s at %u Hz), %lu dropped, %lu xruns, ratio %.4f\n",
-                g_audio_frames, g_audio_written, g_audio_written / (double)g_audio_rate, g_audio_rate,
-                g_audio_dropped, g_audio_xruns, aud_last_ratio);
+        fprintf(stderr, "AUDIO: %lu in, %lu out (%.1f s at 48000 Hz), %lu dropped, %lu xruns, %lu stretched frames, ratio %.4f\n",
+                g_audio_frames, g_audio_written, g_audio_written / 48000.0,
+                g_audio_dropped, g_audio_xruns, g_audio_stretched, a_last_ratio);
     }
-    free(aud_buf);
     if (g_hw.context_destroy) g_hw.context_destroy();
     retro_unload_game();
     retro_deinit();
