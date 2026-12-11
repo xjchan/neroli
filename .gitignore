@@ -20,3 +20,7 @@ artifacts/
 .work/fonts/
 __pycache__/
 *.pyc
+
+# rename tools and the pre-rewrite backup (local only)
+.work/backup/
+.work/tools/

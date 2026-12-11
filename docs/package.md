@@ -50,7 +50,10 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 3. copies `runtime/<version>` into `<dest>/runtime/<version>`, moves `current`
    (keeping `previous`) and creates `userdata/{save,system,config,home,data,logs}`;
 4. writes the shared tile `/data/store/tiles/` (`Neroli.sh`, its line in
-   `gamelist.xml`, `images/neroli-{icon,screen}.png`);
+   `gamelist.xml`, `images/neroli-icon.png` and `images/neroli-tile.png`); both
+   are one square 512 cream picture of the mark (the same shape GBA DS's shelf
+   art uses), and the same art goes to `media/box/Neroli.png` for themes that
+   read that;
 5. writes `/data/banana/neroli/neroli-3ds` and sets
    `[3ds] run = /data/banana/neroli/neroli-3ds %ROM%` and
    `ext = 3ds cci cxi 3dsx zcci sh` in `/data/banana/systems.conf` (the card's

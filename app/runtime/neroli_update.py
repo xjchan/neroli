@@ -277,12 +277,22 @@ def tile(dest: Path, version: str, assets: Path, tiles: Path) -> Path | None:
         return None
     folder = tiles
     (folder / 'images').mkdir(parents=True, exist_ok=True)
-    names = {'icon.png': 'neroli-icon.png', 'screen.png': 'neroli-screen.png'}
-    for source_name, tile_name in names.items():
+    for source_name, tile_name in (('screen.png', 'neroli-screen.png'),):
         source = assets / source_name
         if source.is_file():
             shutil.copyfile(source, folder / 'images' / tile_name)
+    for source_name in ('icon.png', 'screen.png'):
+        source = assets / source_name
+        if source.is_file():
             shutil.copyfile(source, dest / source_name)
+    # The shelf art is one square, opaque picture (like GBA DS's): the menu
+    # uses it for the row icon and the cart label, and its fit stays centred.
+    tile_pic = assets / 'tile.png' if (assets / 'tile.png').is_file() else assets / 'box.png'
+    if tile_pic.is_file():
+        shutil.copyfile(tile_pic, folder / 'images' / 'neroli-icon.png')
+        shutil.copyfile(tile_pic, folder / 'images' / 'neroli-tile.png')
+        (folder / 'media' / 'box').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(tile_pic, folder / 'media' / 'box' / (APP_NAME + '.png'))
     entry = folder / ENTRY
     entry.write_text('#!/bin/sh\n'
                      '# Neroli, written by the app\'s installer (an update writes it again)\n'
@@ -311,7 +321,7 @@ def tile(dest: Path, version: str, assets: Path, tiles: Path) -> Path | None:
     ET.SubElement(game, 'name').text = APP_NAME
     ET.SubElement(game, 'desc').text = DESC
     ET.SubElement(game, 'image').text = './images/neroli-icon.png'
-    ET.SubElement(game, 'thumbnail').text = './images/neroli-screen.png'
+    ET.SubElement(game, 'thumbnail').text = './images/neroli-tile.png'
     ET.SubElement(game, 'releasedate').text = '20261211T000000'
     ET.SubElement(game, 'developer').text = APP_DEVELOPER
     ET.SubElement(game, 'publisher').text = APP_DEVELOPER

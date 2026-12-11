@@ -39,6 +39,7 @@ cp "$ROOT/app/runtime/run.py" "$ROOT/app/runtime/compat.py" \
    "$STAGE/runtime/$VERSION/"
 chmod 755 "$STAGE/runtime/$VERSION/neroli-icons.py"
 cp "$ROOT/app/runtime/assets/icon.png" "$ROOT/app/runtime/assets/screen.png" \
+   "$ROOT/app/runtime/assets/box.png" "$ROOT/app/runtime/assets/tile.png" \
    "$STAGE/runtime/$VERSION/assets/"
 cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/neroli"
 cp "$CORE" "$STAGE/runtime/$VERSION/neroli_vk.so"

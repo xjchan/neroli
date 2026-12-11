@@ -1,8 +1,10 @@
 # Neroli — a 3DS frontend for BananaOS
 
 Neroli is a standalone 3DS app for BananaOS, next to Peel's GL bridge.  Its
-name is the common banana cultivar: a nod to BananaOS, not to the emulator core,
-which stays Azahar.
+name is the orange blossom: the flower that gives neroli oil, and the flower
+Azahar is named for (az-zahr, "blossom"), while the emulator core stays Azahar.
+The logo is the blossom; the app icon on the menu's Apps shelf and in the Store
+is the 3DS-shaped mark, a clamshell carrying the same blossom.
 
 The app is not a libretro core installed under `/usr/lib/peel`: it is a Store app like EasyCast
 or EasyPSP, with its own runtime, driver hand-off and exit path.

@@ -15,7 +15,9 @@ python3 {package}/runtime/{version}/neroli_update.py --setup {package} --dest {d
 ```
 
 `apps/neroli/icon.png` and `apps/neroli/screen.png` are the media the catalog
-entry names.  `scripts/make-package.sh` builds the package;
+entry names.  The menu's Apps shelf does not read those: it draws a tile's box
+art from `/data/store/tiles/media/box/<name>.png`, which the installer writes
+from the package's `assets/box.png`.  `scripts/make-package.sh` builds the package;
 `docs/package.md` describes it.
 
 
