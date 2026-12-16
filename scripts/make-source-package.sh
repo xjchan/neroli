@@ -11,14 +11,23 @@ ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(cat "$ROOT/app/runtime/VERSION")
 NAME=${NAME:-neroli}
 CORE=$ROOT/output/vulkan-feasibility/peel-build/core-src
+MALI_SRC=${MALI_SRC:-$ROOT/.work/mali-kbase/src/mali_kbase}
+MALI_REV=39da994bb6fc8819e5e8c1873907dd21d17e53c1
 STAGE=$ROOT/dist/source-$VERSION
 TAR=$ROOT/dist/$NAME-$VERSION-source.tar.gz
 
 [ -d "$CORE" ] || { echo "core source missing: $CORE" >&2; exit 1; }
+[ -d "$MALI_SRC/.git" ] || { echo "Mali kernel driver source missing: $MALI_SRC" >&2; exit 1; }
+[ "$(git -C "$MALI_SRC" rev-parse HEAD)" = "$MALI_REV" ] || {
+    echo "Mali kernel driver source is not Rocknix $MALI_REV: $MALI_SRC" >&2; exit 1; }
 [ -f "$ROOT/THIRD_PARTY_NOTICES.md" ] || { echo "notices missing" >&2; exit 1; }
 
 rm -rf "$STAGE"
-mkdir -p "$STAGE/core" "$STAGE/frontend"
+mkdir -p "$STAGE/core" "$STAGE/frontend" "$STAGE/mali-kbase"
+
+# The Mali kernel driver source named by the app's self-built module.  The
+# patches and kernel configs are in patches/mali-kbase/.
+git -C "$MALI_SRC" archive "$MALI_REV" | tar -C "$STAGE/mali-kbase" -xf -
 
 # The core source, including externals and the patches applied to it.
 tar -C "$CORE" \
@@ -51,10 +60,19 @@ Corresponding source for \`$NAME-$VERSION-bananaos-aarch64.tar.gz\`.
 - \`core/\` - Azahar core source (upstream 249b6c58..., with the patches in
   \`patches/\` already applied).
 - \`frontend/\` - \`vk_kms.c\` and the other frontend sources and glyph tables.
+- \`mali-kbase/\` - Rocknix mali_kbase kernel-driver source at commit
+  \`39da994bb6fc8819e5e8c1873907dd21d17e53c1\`.  Its Rocknix RK3566 and local
+  runtime-PM-disable patches, plus the BananaOS kernel configs, are in
+  \`patches/mali-kbase/\`.  Built by \`scripts/build-mali-kbase.sh\`; see
+  \`docs/mali-kbase.md\`.
 - \`app/\`, \`assets/\`, \`store/\`, \`scripts/\`, \`patches/\` - launcher, installer,
   icon sources, Store entry, build and packaging
-  scripts, and the core patches.
+  scripts, and the driver/core patches.
 - \`THIRD_PARTY_NOTICES.md\`, \`LICENSES/\` - component and license notices.
+
+The kernel itself (Linux 7.2.7-banana) is supplied by the operating system
+and is not part of this app source archive; \`patches/mali-kbase/config/\` has
+the config fragments used.
 
 The release binaries are built with an aarch64 Buildroot toolchain; the
 toolchain itself is not part of this source archive.  See

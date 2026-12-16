@@ -6,13 +6,15 @@ The app is started with a game path from the 3DS shelf's launcher (or by hand):
     run.py "/data/roms/3ds/game.3ds"
 
 Without a path it uses BANANA_ROM, else the only 3DS game on the card.  While
-the game runs the process owns the GPU: Panfrost is unloaded and EasyCast's
+the game runs the process owns the GPU: Panfrost is unloaded and the Mali
 mali_kbase.ko takes its place.  The frontend (neroli) takes DRM master itself,
 before it creates a Vulkan device, because libmali takes it at device creation.
 On the way out Panfrost is put back, always, so the menu can draw again.
 
-The Mali driver may be bundled with the app or borrowed from an installed
-EasyCast; NEROLI_DRIVER names another copy for development.
+The Mali kernel module and the userspace libmali may be bundled with the app or
+borrowed from an installed EasyCast.  A bundled module takes precedence over
+the one in the userspace driver directory.  NEROLI_DRIVER names another driver
+directory for development.
 """
 from __future__ import annotations
 
@@ -106,7 +108,7 @@ class Log:
 
 
 def find_driver() -> Path:
-    """A directory with mali_kbase.ko and lib/mali.json, nearest first."""
+    """A directory with lib/mali.json (and a module), nearest first."""
     candidates: list[Path] = []
     if os.environ.get('NEROLI_DRIVER'):
         candidates.append(Path(os.environ['NEROLI_DRIVER']))
@@ -121,8 +123,21 @@ def find_driver() -> Path:
     for candidate in candidates:
         if all((candidate / name).is_file() for name in DRIVER_NAMES):
             return candidate
-    raise RuntimeError('the Mali driver (mali_kbase.ko / lib/mali.json) was not found; '
-                       'install EasyCast or bundle the driver with the app')
+    raise RuntimeError('the Mali userspace driver (lib/mali.json) was not found; '
+                       'install EasyCast or bundle the libmali drivers with the app')
+
+
+def find_module(driver: Path) -> Path:
+    """The mali_kbase.ko to load: a bundled module first, then the driver's."""
+    candidates: list[Path] = []
+    if os.environ.get('NEROLI_DRIVER'):
+        candidates.append(Path(os.environ['NEROLI_DRIVER']))
+    candidates += [HERE, ROOT, driver]
+    for candidate in candidates:
+        module = candidate / 'mali_kbase.ko'
+        if module.is_file():
+            return module
+    raise RuntimeError('mali_kbase.ko was not found in the app or the Mali driver')
 
 
 def choose_game(argv: list[str], log: Log) -> Path | None:
@@ -244,43 +259,83 @@ def restore_clocks(saved: dict[str, str], log: Log) -> None:
             log('CV-120 clock restore %s: %s' % (path, exc))
 
 
-def load_driver(driver: Path, log: Log) -> bool:
-    if Path('/sys/module/mali_kbase').exists():
+def load_driver(module: Path, log: Log) -> bool:
+    if MALI_MODULE.exists():
         raise RuntimeError('mali_kbase is already loaded; restart the handheld')
     for _ in range(20):
         result = run(['rmmod', 'panfrost'])
         output = result.stdout.decode(errors='replace').strip()
         if not result.returncode:
             break
-        if not Path('/sys/module/panfrost').exists():
+        if not PANFROST_MODULE.exists():
             break
         time.sleep(0.2)
     else:
         raise RuntimeError('could not unload panfrost: ' + output)
     if output:
         log('CV-201 ' + output)
-    result = run(['insmod', str(driver / 'mali_kbase.ko')])
+    result = run(['insmod', str(module)])
     output = result.stdout.decode(errors='replace').strip()
     if result.returncode:
         raise RuntimeError('could not load mali_kbase: ' + (output or 'insmod exit ' + str(result.returncode)))
     if not Path('/dev/mali0').exists():
         raise RuntimeError('mali0 did not appear after insmod')
-    log('CV-202 mali_kbase loaded from ' + str(driver))
+    log('CV-202 mali_kbase loaded from ' + str(module))
+    return True
+
+
+def render_node_ready(timeout: float = 2.0) -> bool:
+    """Whether the GPU's DRM render node exists (Panfrost is bound)."""
+    deadline = time.monotonic() + timeout
+    while not RENDER_NODE.exists():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.1)
     return True
 
 
 def unload_driver(log: Log) -> bool:
-    if not Path('/sys/module/mali_kbase').exists():
+    """Put Panfrost back, bound to the GPU, before the menu returns.
+
+    `modprobe panfrost` only loads the module; it will not bind the GPU while
+    mali_kbase still owns it.  Loading it in that state leaves the module
+    present but the GPU unbound, so /dev/dri/renderD128 is missing and Peel's
+    game frontend fails at gbm_create_device.  Wait for mali_kbase to go away,
+    and if the module was already loaded without a device (an earlier launch
+    left it that way), reload it so Panfrost probes the GPU again.
+    """
+    if MALI_MODULE.exists():
+        output = ''
+        for _ in range(40):
+            result = run(['rmmod', 'mali_kbase'])
+            output = result.stdout.decode(errors='replace').strip()
+            if not result.returncode or not MALI_MODULE.exists():
+                break
+            time.sleep(0.25)
+        if MALI_MODULE.exists():
+            log('CV-210 could not unload mali_kbase: ' + (output or 'still loaded'))
+            return False
+        if output:
+            log('CV-210 ' + output)
+    if RENDER_NODE.exists():
+        log('CV-210 Panfrost restored')
         return True
-    for _ in range(40):
-        result = run(['rmmod', 'mali_kbase'])
-        if not result.returncode or not Path('/sys/module/mali_kbase').exists():
-            break
-        time.sleep(0.25)
     result = run(['modprobe', 'panfrost'])
     if result.returncode:
-        log('CV-210 could not reload panfrost: ' + result.stdout.decode(errors='replace').strip())
+        log('CV-210 could not reload panfrost: ' +
+            (result.stdout.decode(errors='replace').strip() or 'modprobe exit ' + str(result.returncode)))
         return False
+    if not render_node_ready():
+        # The module can already have been loaded by an earlier launch while
+        # the GPU stayed unbound; modprobe then does nothing.  Reload it.
+        log('CV-210 panfrost loaded without a render node; reloading')
+        result = run(['modprobe', '-r', 'panfrost'])
+        if not result.returncode:
+            result = run(['modprobe', 'panfrost'])
+        if result.returncode or not render_node_ready():
+            log('CV-210 could not bind ' + GPU_DEV.name + ' to panfrost: ' +
+                (result.stdout.decode(errors='replace').strip() or str(RENDER_NODE) + ' missing'))
+            return False
     log('CV-210 Panfrost restored')
     return True
 
@@ -467,15 +522,17 @@ def main(argv: list[str]) -> int:
 
     try:
         driver = find_driver()
+        module = find_module(driver)
     except RuntimeError as exc:
         log.fail('CV-101', str(exc))
         return EXIT_DRIVER
 
     log('CV-102 driver ' + str(driver))
+    log('CV-102 module ' + str(module))
     log('CV-102 core ' + str(CORE))
     if '--check' in argv:
         try:
-            print(json.dumps(compat.check(driver / 'mali_kbase.ko'), indent=2, sort_keys=True))
+            print(json.dumps(compat.check(module), indent=2, sort_keys=True))
         except (OSError, RuntimeError) as exc:
             print(json.dumps({'error': str(exc)}, indent=2))
             return EXIT_COMPAT
@@ -483,7 +540,7 @@ def main(argv: list[str]) -> int:
 
     log.step = ('CV-103', 'system compatibility check failed')
     try:
-        info = compat.check(driver / 'mali_kbase.ko')
+        info = compat.check(module)
     except (OSError, RuntimeError) as exc:
         log.fail('CV-103', str(exc))
         return EXIT_COMPAT
@@ -518,7 +575,7 @@ def main(argv: list[str]) -> int:
         if not FRONTEND.is_file() or not CORE.is_file():
             raise RuntimeError('frontend or core missing in ' + str(HERE))
         log.step = ('CV-200', 'could not load the Mali driver')
-        load_driver(driver, log)
+        load_driver(module, log)
         governor = set_performance_profile(log)
         log.step = ('CV-300', 'the frontend did not start')
         env = frontend_env(driver)
@@ -551,9 +608,12 @@ def main(argv: list[str]) -> int:
         for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
             signal.signal(sig, signal.SIG_DFL)
         try:
-            unload_driver(log)
+            restored = unload_driver(log)
         except Exception as exc:  # noqa: BLE001
             log('CV-210 driver restore failed: ' + str(exc))
+            restored = False
+        if not restored and status == 0:
+            status = EXIT_DRIVER
         if governor:
             restore_clocks(governor, log)
         try:

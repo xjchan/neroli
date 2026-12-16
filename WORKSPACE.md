@@ -8,9 +8,6 @@ core source); no PeeledOS path is needed.
 Included:
 
 - the project documentation, launcher, installer, tile and catalog entry;
-- `research/panvk-bifrost` (the earlier driver investigation, logs and issues);
-- `output/vendor-gpu/easycast` (EasyCast 0.3.1 driver package used for the
-  Mali kbase/libmali validation);
 - `output/vulkan-feasibility/peel-build/core-src` (Azahar core source) and the
   probe programs (`vkexport_test.c`, `vkimport_test.c`, `uinput_pad.c`,
   `drmmaster_test.c`);
@@ -27,6 +24,13 @@ Not included:
 - Mesa/Linux source and build trees;
 - the old `peel-build/core` Ninja build directory (the core binary used by the
   app is `output/vulkan-feasibility/deploy/lib/neroli_vk.so`).
+
+Local-only inputs (ignored, not committed):
+
+- `research/panvk-bifrost` — the earlier driver investigation, logs and issues;
+- `openspec/` — local planning notes;
+- `output/vendor-gpu/easycast` — extracted EasyCast 0.3.1 driver package used
+  for the Mali kbase/libmali validation;
 
 The build cache was intentionally left out: its CMake/Ninja files contain
 absolute paths from the old workspace.  The core can be configured again from

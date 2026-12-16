@@ -13,8 +13,8 @@ The app uses:
 
 - the Azahar libretro core built with Vulkan enabled;
 - a native Vulkan + KMS frontend (`neroli`, source `vk_kms.c`) with a two-panel game picker;
-- EasyCast's kernel-matched `mali_kbase.ko` and `libmali` Vulkan ICD while it
-  runs;
+- a self-built, kernel-matched `mali_kbase.ko` and EasyCast's `libmali` Vulkan
+  ICD while it runs;
 - Panfrost for the menu and every other app.
 
 ## Status
@@ -29,8 +29,9 @@ installed into the emulated NAND (updates, DLC and system titles such as a
 Chinese shared font).  Encrypted CIAs must be decrypted first.  The
 installer writes `/data/banana/neroli` and a tile on the menu's Apps shelf, and
 points the 3DS shelf at the app; the same tile can open the app's own picker.
-The launcher refuses a Mali module built for another kernel, and the Mali blobs
-are borrowed from EasyCast rather than bundled.
+The launcher refuses a Mali module built for another kernel.  The kernel module
+is self-built and shipped in the package; the userspace Mali blobs are borrowed
+from EasyCast rather than bundled.
 
 See [STATUS.md](STATUS.md), [docs/validation.md](docs/validation.md),
 [docs/performance.md](docs/performance.md) (against Peel) and
@@ -111,7 +112,8 @@ The menu reads the systems list at startup, so restart it after a switch.
 
 ```sh
 sh scripts/build-native.sh          # vk_kms + the test programs
-sh scripts/build-core.sh            # neroli_vk.so (13 min; local hostroot cmake)
+sh scripts/build-core.sh            # LTO neroli_vk.so (about 16 min; local hostroot cmake)
+LTO=0 sh scripts/build-core.sh      # non-LTO core in build/core
 sh scripts/make-package.sh          # dist/neroli-<version>-bananaos-aarch64.tar.gz
 sh scripts/test-compat.py           # compat.py unit tests
 ```
@@ -125,6 +127,18 @@ sh scripts/run-kms.sh                       # vk_kms on both panels
 sh scripts/install-dev.sh                   # install the package
 sh scripts/test-launcher.sh                 # launcher with a game
 sh scripts/test-tile.sh [--down]            # the tile, picker, game
+```
+
+To test a candidate core without replacing the installed one, point
+`NEROLI_CORE_CANDIDATE` at it; `run.py` checks it is a >=1 MiB ELF and falls back
+to the installed `neroli_vk.so` if it is missing or damaged.  The normal tile launch
+never sets this variable.  Patch 0017 (the stale GPU-written-page fix) is now
+default in the installed core; `NEROLI_READ_CLEAR_WRITTEN=0` turns it off for
+comparison:
+
+```sh
+NEROLI_CORE_CANDIDATE=/data/banana/neroli/userdata/candidate/neroli_vk.so \
+GAME="/data/roms/3ds/Mario Kart 7-decrypted.cci" sh scripts/test-launcher.sh
 ```
 
 ## Licenses
@@ -142,12 +156,9 @@ sh scripts/make-source-package.sh   # dist/neroli-<version>-source.tar.gz
 
 The app's own frontend/launcher code has no license file yet; choose one before
 redistributing it (a GPL-compatible license is recommended because the core is
-GPL-3.0-or-later).  The Mali driver is proprietary and is not redistributed by
-default; `--with-driver` packages it under ARM's EULA.
+GPL-3.0-or-later).  The self-built `mali_kbase` kernel module is GPL-2.0; the
+ARM userspace libmali is proprietary and is not redistributed by default;
+`--with-driver` packages it under ARM's EULA.  See
+[docs/mali-kbase.md](docs/mali-kbase.md).
 
-## Related work
 
-- `research/panvk-bifrost` — the PanVK/GL investigation and the `vk_kms`
-  prototype.
-- `output/vendor-gpu/easycast` — extracted EasyCast 0.3.1 driver package used
-  only for testing; ARM's Mali EULA applies to the blobs.

@@ -6,9 +6,13 @@
 #
 #   scripts/make-package.sh [--with-driver]
 #
-# --with-driver bundles EasyCast's Mali kernel module and libmali ICD (ARM's
-# EULA applies, so it is for testing only; without it the app borrows the
-# driver from an installed EasyCast).
+# A self-built Mali kernel module (artifacts/mali-kbase/mali_kbase...ko, or
+# MALI_KBASE=...) is required and placed in runtime/<version>/mali_kbase.ko.
+# The launcher prefers that module and still borrows the userspace libmali
+# from EasyCast.
+#
+# --with-driver additionally bundles EasyCast's Mali kernel module and libmali
+# ICD (ARM's EULA applies, so it is for testing only).
 set -eu
 
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -17,6 +21,7 @@ NAME=${NAME:-neroli}
 BUILD=${BUILD:-$ROOT/build}
 CORE=${CORE:-$ROOT/output/vulkan-feasibility/deploy/lib/neroli_vk.so}
 DRIVER=${DRIVER:-$ROOT/output/vendor-gpu/easycast/runtime/0.3.1}
+MALI_KBASE=${MALI_KBASE:-$ROOT/artifacts/mali-kbase/mali_kbase.r54p2-02eac0.7.2.7-banana.no-runtime-pm.ko}
 WITH_DRIVER=
 for arg in "$@"; do
     case "$arg" in
@@ -43,6 +48,12 @@ cp "$ROOT/app/runtime/assets/icon.png" "$ROOT/app/runtime/assets/screen.png" \
    "$STAGE/runtime/$VERSION/assets/"
 cp "$BUILD/vk_kms" "$STAGE/runtime/$VERSION/neroli"
 cp "$CORE" "$STAGE/runtime/$VERSION/neroli_vk.so"
+[ -f "$MALI_KBASE" ] || {
+    echo "self-built Mali kernel module missing: $MALI_KBASE" >&2
+    echo "build it with scripts/build-mali-kbase.sh first" >&2
+    exit 1
+}
+cp "$MALI_KBASE" "$STAGE/runtime/$VERSION/mali_kbase.ko"
 
 # The GPL/LGPL and other notices travel with the binary; the full texts are in
 # the package too, not only in the source archive.

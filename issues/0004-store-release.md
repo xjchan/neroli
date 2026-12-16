@@ -20,14 +20,16 @@ is kept in `<dest>/previous`.
 
 ## Mali EULA
 
-The Mali `mali_kbase.ko` and `libmali` are ARM's.  The package does not carry
-them by default: the installer looks for an installed EasyCast and borrows it.
-Two questions before a release that carries its own driver:
+The `mali_kbase` kernel module is now self-built from the Rocknix GPL source and
+is carried in the package runtime; its source is in the source archive (see
+`docs/mali-kbase.md`).  ARM's userspace `libmali` is still under the Mali EULA
+and is not carried by default: the installer looks for an installed EasyCast and
+borrows it.  Before a release that carries the userspace driver:
 
-1. Does the Mali EULA allow redistributing the module and the ICD with a
-   third-party app package?
-2. A module built for each BananaOS kernel would have to be produced and
-   signed off; the app's vermagic check already refuses the wrong one.
+1. Confirm that the Mali EULA allows redistributing the userspace ICD with a
+   third-party app package.
+2. Keep the userspace blob paired with a kernel module built for the running
+   BananaOS kernel; `compat.py` refuses a module with the wrong vermagic.
 
-Until then the app depends on EasyCast being installed, and the installer says
-so when it cannot find a driver.
+Until then the app depends on EasyCast being installed for userspace libmali,
+and the installer says so when it cannot find it.

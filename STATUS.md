@@ -1,13 +1,19 @@
 # Status
 
-As of 2026-12-09 (second validation round), BananaOS 0.6.0.1, kernel
-7.2.7-banana, Anbernic RG DS.  The app is **Neroli**; the emulator core it
-loads is **Azahar**.
+As of 2026-12-17, BananaOS 0.7.0, kernel 7.2.7-banana, Anbernic RG DS.  The app
+is **Neroli**; the emulator core it loads is **Azahar**.
 
 ## Done
 
-- Driver: EasyCast 0.3.1's `mali_kbase.ko` probes `/dev/mali0`; the Mali ICD
-  reports `Mali-G52 29.1.0`, Vulkan 1.3.303.
+- Driver: the self-built `mali_kbase.ko` from Rocknix `mali_kbase` commit
+  `39da994` (runtime PM disabled; the runtime-PM-on build fails probe on this
+  device) probes `/dev/mali0`; the borrowed EasyCast 0.3.1 userspace libmali
+  reports `Mali-G52 29.1.0`, Vulkan 1.3.303.  The installed runtime uses this
+  self-built module; see `docs/mali-kbase.md`.
+- Driver validation: with the self-built module, a 10-frame Mario Kart 7 test
+  rendered through `VK_DRIVER: Mali-G52 29.1.0`, exited 0 and restored Panfrost;
+  the installed app's run log shows `CV-102 module` and `CV-202` at the runtime
+  `mali_kbase.ko`.  Logs are in `artifacts/mali-kbase/validation/`.
 - Display: `neroli` (source `vk_kms.c`) renders the Azahar core on **both panels** through the Mali
   ICD, at 93–110 FPS (600 frames in 5.4–6.5 s; GPU work 2–4 ms a frame).  The
   frames were dumped from the scanout buffers and checked: top screen
@@ -157,10 +163,34 @@ loads is **Azahar**.
   low-latency mode halves the ALSA buffer (170 -> 85 ms). `NEROLI_AUDIO_MS` is
   the ALSA buffer in ms (default 170); `NEROLI_AUDIO_FILL` is the 48 kHz target
   queue in frames (default 3840).
+- Performance/deployment (2026-12-16/17): MK7's gameplay long frames were a stale
+  GPU-written page (a 1-byte poll at `16E55015`).  Patch 0017 clears the written
+  bit after a read that has already waited for the decoder; it is default on
+  (`NEROLI_READ_CLEAR_WRITTEN=0` restores the old behaviour).  The installed runtime
+  core was switched back to the non-LTO `57c8b370` on 2026-12-17 after the LTO
+  experiment (the LTO build `4118dcca` and package remain available; the validated
+  LTO build `e98dec2c` differs only in its embedded build timestamp); actual-race
+  p95 is 16.8–17.1 ms (baseline 26.3 ms).
+  LTO gave no p95 gain, but the core shrank 62 -> 53 MiB and RSS 891 -> 882 MiB.  The
+  30-minute stress (non-LTO build) was p95 16.94 ms over its last 8 minutes with 62
+  audio xruns in 1806.7 s, max CPU/GPU temperature 55.6/55.0 °C and a clean exit.
+  The LTO package (`3c838bd0...`) and source archive (`70d6a1ae...`) carry the LTO
+  core, the current frontend and the candidate-loading `run.py`; c287, non-LTO
+  `57c8b370`, LTO `4118dcca` and the previous frontend (68f91641) are in
+  `/data/banana/neroli/userdata/backup/`.  `NEROLI_CORE_CANDIDATE`
+  in `run.py` loads a candidate without replacing the installed core, checks it is a
+  >=1 MiB ELF and falls back to the installed core on a bad file; tested in the real
+  app.  LTO guardrails, Rhythm Heaven/Layton smoke, real-app load and the off-gate
+  run passed; a 30-minute LTO stress and PGO are still open.
 
 ## Core experiments (2026-12)
 
-- Old core `249b6c5` remains the best: 57.4 fps at 1x, 44.7 at 3x (cooled).
+- The best core is LTO `4118dcca` (LTO default build of the current source + patch
+  0017); MK7 2x/1x actual-race p95 is 16.8–17.1 ms, the same as non-LTO `57c8b370`
+  (LTO: 62 -> 53 MiB; RSS 891 -> 882 MiB).  The installed runtime core is non-LTO
+  `57c8b370` again (user request, 2026-12-17).  The older
+  experiments below are historical; `249b6c5` was the best before 2026-12-16:
+  57.4 fps at 1x, 44.7 at 3x.
 - Azahar 2127.1: faster GPU (0.73 ms) but slower CPU (code cache removed) and a
   47 ms Mali blit slow path at 3x. azahar-rf: code cache kept, 36.6/44.1, still
   behind the old core at 1x.
@@ -172,12 +202,15 @@ loads is **Azahar**.
 
 ## Open
 
+- The formal MK7 p95 target (16.7 ms) is still not met: the deployed fix gives
+  16.8–17.1 ms; the remaining 0.1–0.2 ms is 60 Hz wake jitter rather than a decoder
+  wait.  The plan's PGO, full-matrix and a 30-minute LTO stress remain.  See
+  `docs/performance.md`.
 - The switch is on the card: the image still carries `run-peel`, `/usr/lib/peel`
   and the Peel settings in the menu, so a factory-reset card would go back to
   Peel.  Removing them needs the BananaOS source/image change (`issues/0003`).
-- One 30-minute run with input and a repeat after reboot (M4).  The `over33`
-  counter still counts 4–16 frames over 33 ms at the start of a run (pipeline
-  cache build).
+- A 30-minute input run passed; still open: a repeat after reboot (M4) and the
+  startup `over33` frames (pipeline cache build).
 - The picker's font is ASCII only: CJK file names show as `?`.
 - Touch input is not wired from the touchscreen devices (event1/event2) to
   `RETRO_DEVICE_POINTER`; the core's touch options are set but no pointer data
@@ -187,10 +220,12 @@ loads is **Azahar**.
   warm-up and the texture-decode path need profiling (see `issues/0005`).
 - Saves are isolated under `userdata/save` but there is no migration from
   Peel's save directory.
-- The package does not bundle the Mali blobs (ARM EULA).  It borrows them from
+- The package carries the self-built GPL `mali_kbase.ko`, but not the ARM
+  userspace Mali blobs (EULA).  It still borrows userspace libmali from
   `/data/banana/easycast` or `/data/vendor-gpu/easycast`; a release that carries
-  its own driver would need the EULA redistribution question answered
-  (`issues/0004`).
+  its own userspace driver would need the EULA redistribution question answered
+  (`issues/0004`).  The kernel module's source is in the source package; the
+  runtime-PM-on variant still needs a fix if runtime PM is wanted.
 - No updater UI and no Store release yet: the catalog entry is a local file
   (`store/catalog-entry.json`).
 

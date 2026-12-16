@@ -50,6 +50,14 @@ GPL-3.0 with the GCC Runtime Library Exception (see
 `LICENSES/GCC-Runtime-Exception.txt`), and the system C library, `libm` and
 `libpthread` (glibc, LGPL-2.1-or-later on BananaOS).
 
+## The Mali kernel driver (`mali_kbase.ko`)
+
+The package carries a self-built `mali_kbase.ko` from the Rocknix `mali_kbase`
+tree at commit `39da994bb6fc8819e5e8c1873907dd21d17e53c1`, with the patches in
+`patches/mali-kbase/`.  It is licensed GPL-2.0.  Its source is included in the
+source package under `mali-kbase/`; the build is described in
+`docs/mali-kbase.md`.
+
 ## The frontend (`vk_kms`)
 
 `vk_kms` is the app's own code.  It links these system libraries at run time:
@@ -85,10 +93,11 @@ with them.
 
 ## Proprietary driver (optional, not part of the open-source code)
 
-The app normally **borrows** the Mali userspace driver from an installed
-EasyCast package; it does not redistribute it.  `scripts/make-package.sh
---with-driver` can bundle EasyCast 0.3.1's driver for testing.  That driver is
-proprietary:
+The app normally **borrows** the ARM Mali userspace driver (`libmali` /
+`libMaliVulkan.so.1`) from an installed EasyCast package; it does not
+redistribute it.  The kernel module is the self-built GPL-2.0 module described
+above.  `scripts/make-package.sh --with-driver` can bundle EasyCast 0.3.1's
+userspace driver for testing; it is proprietary:
 
 - **ARM Mali userspace driver** — ARM Mali Driver EULA, see
   `LICENSES/proprietary/Mali-EULA.txt`.
@@ -96,8 +105,8 @@ proprietary:
   `LICENSES/proprietary/EasyCast-THIRD-PARTY.txt` and
   `LICENSES/proprietary/Vulkan-Loader-LICENSE.txt`.
 
-No ARM driver source is available or included.  Do not redistribute a
-`--with-driver` package without checking the EULA terms.
+No ARM userspace driver source is available or included.  Do not redistribute
+a `--with-driver` package without checking the EULA terms.
 
 ## Acknowledgements
 
@@ -120,10 +129,11 @@ built by:
 sh scripts/make-source-package.sh
 ```
 
-It contains the Azahar core source, the patches applied to it, the frontend
-and app sources, and these notices.  When publishing a binary, publish this
-source archive next to it (or provide an equivalent written offer and a
-network location) so recipients can rebuild the same binaries.
+It contains the Azahar core source, the patches applied to it, the Rocknix
+`mali_kbase` source and its patches, the frontend and app sources, and these
+notices.  When publishing a binary, publish this source archive next to it (or
+provide an equivalent written offer and a network location) so recipients can
+rebuild the same binaries.
 
 ## License texts
 

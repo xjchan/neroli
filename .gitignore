@@ -1,6 +1,7 @@
 # build outputs, vendored toolchain and upstream source
 build/
 dist/
+.work/
 output/vulkan-feasibility/deploy/
 output/vulkan-feasibility/hostroot/
 output/vulkan-feasibility/peel-build/
@@ -24,3 +25,8 @@ __pycache__/
 # rename tools and the pre-rewrite backup (local only)
 .work/backup/
 .work/tools/
+
+# local-only research, planning and the EasyCast driver package
+research/
+openspec/
+output/vendor-gpu/

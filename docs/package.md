@@ -4,8 +4,9 @@
 
 ```sh
 sh scripts/build-native.sh        # build/vk_kms (and the probe programs)
+sh scripts/build-mali-kbase.sh    # artifacts/mali-kbase/... no-runtime-pm.ko
 sh scripts/make-package.sh        # dist/neroli-<version>-bananaos-aarch64.tar.gz
-sh scripts/make-package.sh --with-driver   # also carry EasyCast's Mali blobs (test only)
+sh scripts/make-package.sh --with-driver   # also carry EasyCast's libmali blobs (test only)
 ```
 
 The package has **no top folder** (the Store's `root: "."`), and the app
@@ -19,8 +20,9 @@ runtime/0.1.0/compat.py
 runtime/0.1.0/neroli_update.py
 runtime/0.1.0/neroli
 runtime/0.1.0/neroli_vk.so
+runtime/0.1.0/mali_kbase.ko
 runtime/0.1.0/assets/{icon,screen}.png
-[ mali_kbase.ko, lib/…  with --with-driver ]
+[ lib/…  with --with-driver ]
 ```
 
 The compressed package is about 18 MB (64 MB core; 18 MB gzip).
@@ -45,8 +47,9 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 `neroli_update.py --setup`:
 
 1. finds the version's runtime and checks its files;
-2. finds a Mali module (the package itself, then an installed EasyCast, then the
-   development copy) and checks its vermagic against the running kernel;
+2. reads the self-built module from the runtime (or the driver directory) and
+   checks its vermagic against the running kernel; it still needs an installed
+   EasyCast for userspace libmali unless the package carries it;
 3. copies `runtime/<version>` into `<dest>/runtime/<version>`, moves `current`
    (keeping `previous`) and creates `userdata/{save,system,config,home,data,logs}`;
 4. writes the shared tile `/data/store/tiles/` (`Neroli.sh`, its line in
@@ -105,14 +108,13 @@ the BananaLinux tree).
 
 ## Driver and licensing
 
-The Mali kernel module and `libmali` are ARM's, under the Mali EULA.  This
-repository does not commit them; they are extracted from EasyCast for testing
-into `output/vendor-gpu/easycast`.  A released package can either:
-
-- borrow the driver from an installed EasyCast (today's default; the installer
-  says so when no driver is found), or
-- carry its own copy (`--with-driver`), which needs the EULA question settled
-  and the module rebuilt for each BananaOS kernel.
+The `mali_kbase` kernel module is now built from the Rocknix source (GPL-2.0)
+and is required in the package runtime; its build, validation and runtime-PM
+caveat are documented in [docs/mali-kbase.md](mali-kbase.md).  The ARM
+userspace `libmali` remains proprietary under the Mali EULA.  It is not
+redistributed by default: a released package borrows it from an installed
+EasyCast, while `--with-driver` carries EasyCast's userspace blobs for testing
+and requires the EULA question to be settled.
 
 The Azahar core is GPL-3.0-or-later; the `neroli` frontend, `run.py`, `compat.py` and the
 installer are part of this project's source.

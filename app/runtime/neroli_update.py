@@ -62,6 +62,22 @@ def drivers_in(root: Path) -> list[Path]:
     return found
 
 
+def module_in(runtime: Path, driver: Path | None) -> Path | None:
+    """The kernel module that the installed app will prefer.
+
+    A module packaged in the runtime directory wins over the one in the
+    userspace driver directory; this mirrors run.py's search order.
+    """
+    module = runtime / 'mali_kbase.ko'
+    if module.is_file():
+        return module
+    if driver is not None:
+        module = driver / 'mali_kbase.ko'
+        if module.is_file():
+            return module
+    return None
+
+
 def set_system_key(path: Path, system: str, key: str, value: str) -> str:
     """Set (or add) `key = value` in the [system] section of a systems list.
 
@@ -347,12 +363,16 @@ def install(source: Path, dest: Path, tiles: Path, version: str | None,
 
     drivers = drivers_in(source)
     driver = drivers[0] if drivers else None
-    if driver is None and not skip_driver_check:
-        raise RuntimeError('no Mali driver (mali_kbase.ko) bundled or installed; install EasyCast first')
+    module = module_in(runtime, driver)
+    if not skip_driver_check:
+        if driver is None:
+            raise RuntimeError('no Mali userspace driver (lib/mali.json) installed; install EasyCast first')
+        if module is None:
+            raise RuntimeError('no Mali kernel module (mali_kbase.ko) in the package or driver')
     check = None
-    if driver is not None:
-        check = compat.check(driver / 'mali_kbase.ko')
-        if driver != source:
+    if module is not None:
+        check = compat.check(module)
+        if driver is not None and driver != source:
             check['borrowed_from'] = str(driver)
 
     legacy_info = migrate_legacy(dest, legacy) if legacy else {'skipped': 'test install'}
@@ -376,7 +396,8 @@ def install(source: Path, dest: Path, tiles: Path, version: str | None,
 
     tile_dir = tile(dest, version, target / 'assets', tiles)
     result = {'version': version, 'dest': str(dest), 'runtime': str(target),
-              'driver': str(driver) if driver else None, 'compat': check,
+              'driver': str(driver) if driver else None,
+              'module': str(module) if module else None, 'compat': check,
               'tile': str(tile_dir) if tile_dir else None}
     if enable_shelf:
         result['3ds'] = enable_3ds(dest, systems)

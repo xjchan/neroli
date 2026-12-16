@@ -1,0 +1,17 @@
+diff --git a/product/kernel/drivers/gpu/arm/midgard/backend/gpu/mali_kbase_pm_defs.h b/product/kernel/drivers/gpu/arm/midgard/backend/gpu/mali_kbase_pm_defs.h
+index 55f29d3..a986715 100644
+--- a/product/kernel/drivers/gpu/arm/midgard/backend/gpu/mali_kbase_pm_defs.h
++++ b/product/kernel/drivers/gpu/arm/midgard/backend/gpu/mali_kbase_pm_defs.h
+@@ -31,9 +31,9 @@
+ 
+ #include <hw_access/mali_kbase_hw_access_regmap.h>
+ 
+-#if defined(CONFIG_PM_RUNTIME) || defined(CONFIG_PM)
+-#define KBASE_PM_RUNTIME 1
+-#endif
++/* Runtime PM is disabled for the BananaOS bring-up: the RK3568 genpd
++ * keeps a usage count that makes kbase_device_runtime_init fail (-22). */
++#undef KBASE_PM_RUNTIME
+ 
+ /* Forward definition - see mali_kbase.h */
+ struct kbase_device;
