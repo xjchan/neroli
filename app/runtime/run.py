@@ -38,7 +38,27 @@ USER = ROOT / 'userdata'
 LOGS = USER / 'logs'
 LOCK = ROOT / '.runtime-lock'
 FRONTEND = HERE / 'neroli'
-CORE = HERE / 'neroli_vk.so'
+DEFAULT_CORE = HERE / 'neroli_vk.so'
+CORE = DEFAULT_CORE
+_CORE_NOTE = ''
+_CANDIDATE = os.environ.get('NEROLI_CORE_CANDIDATE', '').strip()
+if _CANDIDATE:
+    _candidate_path = Path(_CANDIDATE).expanduser()
+    if not _candidate_path.is_absolute():
+        _candidate_path = HERE / _candidate_path
+    _elf = False
+    if _candidate_path.is_file():
+        try:
+            with _candidate_path.open('rb') as _stream:
+                _elf = (_candidate_path.stat().st_size >= (1 << 20) and
+                        _stream.read(4) == b'\x7fELF')
+        except OSError:
+            _elf = False
+    if _elf:
+        CORE = _candidate_path
+    else:
+        _CORE_NOTE = ('candidate core missing, too small or not an ELF, using ' +
+                      str(DEFAULT_CORE) + ': ' + str(_candidate_path))
 ROM_DIR = Path('/data/roms/3ds')
 DRIVER_NAMES = ('mali_kbase.ko', 'lib/mali.json')
 KEEP_LOGS = 10
@@ -126,12 +146,61 @@ def choose_game(argv: list[str], log: Log) -> Path | None:
     return game.resolve()
 
 
+GPU_DEV = Path('/sys/class/devfreq/fde60000.gpu')
+GPU_MAX = '800000000'
+MALI_MODULE = Path('/sys/module/mali_kbase')
+PANFROST_MODULE = Path('/sys/module/panfrost')
+RENDER_NODE = Path('/dev/dri/renderD128')
+
 CLOCK_FILES = (
     Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor'),
     Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_min_freq'),
     Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_max_freq'),
-    Path('/sys/class/devfreq/fde60000.gpu/governor'),
+    GPU_DEV / 'governor',
+    GPU_DEV / 'min_freq',
+    GPU_DEV / 'max_freq',
 )
+
+
+def force_gpu_max(log: Log) -> None:
+    """The Mali devfreq node can appear after /dev/mali0.
+
+    `banana-perf performance` only writes the governor; when it runs before the
+    node exists the GPU stays at its 200 MHz default, which costs about 10 ms a
+    frame.  Wait for the node, repeat the profile if needed, and pin the
+    frequency for the game; restore_clocks puts the old values back.
+    """
+    for _ in range(20):
+        if (GPU_DEV / 'governor').exists():
+            break
+        time.sleep(0.1)
+    for _ in range(20):
+        try:
+            (GPU_DEV / 'max_freq').write_text(GPU_MAX)
+            (GPU_DEV / 'min_freq').write_text(GPU_MAX)
+        except OSError:
+            pass
+        governor = ''
+        try:
+            governor = (GPU_DEV / 'governor').read_text().strip()
+        except OSError:
+            pass
+        if governor == 'performance':
+            break
+        try:
+            result = run(['banana-perf', 'performance'])
+            if result.returncode:
+                break
+        except (OSError, subprocess.SubprocessError) as exc:
+            log('CV-120 banana-perf retry: ' + str(exc))
+            break
+        time.sleep(0.1)
+    try:
+        log('CV-120 GPU ' + (GPU_DEV / 'governor').read_text().strip() +
+            ' max=' + (GPU_DEV / 'max_freq').read_text().strip() +
+            ' cur=' + (GPU_DEV / 'cur_freq').read_text().strip())
+    except OSError:
+        pass
 
 
 def set_performance_profile(log: Log) -> dict[str, str]:
@@ -159,6 +228,7 @@ def set_performance_profile(log: Log) -> dict[str, str]:
             Path('/sys/devices/system/cpu/cpufreq/policy0/scaling_governor').write_text('performance')
         except OSError:
             pass
+    force_gpu_max(log)
     return saved
 
 
@@ -265,6 +335,7 @@ def frontend_env(driver: Path) -> dict[str, str]:
         'VK_ICD_FILENAMES': str(driver / 'lib/mali.json'),
         'VK_DRIVER_FILES': str(driver / 'lib/mali.json'),
         'NEROLI_CORE': str(CORE),
+        'NEROLI_GPU_DECODER': os.environ.get('NEROLI_GPU_DECODER', '1'),
         'NEROLI_SYSTEM': str(USER / 'system'),
         'NEROLI_SAVE': str(USER / 'save'),
         'NEROLI_CONFIG': str(USER / 'config/neroli.conf'),
@@ -381,6 +452,8 @@ def install_cia(game: Path, log: Log) -> int:
 def main(argv: list[str]) -> int:
     log = Log()
     log('Neroli ' + VERSION + '; ' + datetime.datetime.now().isoformat())
+    if _CORE_NOTE:
+        log('CV-102 ' + _CORE_NOTE)
     install_card_font(log)
     install_shared_font()
     ensure_icons()
@@ -399,6 +472,7 @@ def main(argv: list[str]) -> int:
         return EXIT_DRIVER
 
     log('CV-102 driver ' + str(driver))
+    log('CV-102 core ' + str(CORE))
     if '--check' in argv:
         try:
             print(json.dumps(compat.check(driver / 'mali_kbase.ko'), indent=2, sort_keys=True))

@@ -1,0 +1,146 @@
+--- a/src/common/hitch_tracker.h
++++ b/src/common/hitch_tracker.h
+@@ -31,6 +31,11 @@
+ enum class Category : u8 {
+     Guest,            ///< Emulated CPU and system services: the rest of the thread's CPU time
+     GpuEmulation,     ///< Emulating GPU commands
++    PicaDecode,       ///< Walking a Pica command list and applying non-draw commands
++    DrawSetup,        ///< Deciding and setting up one draw (facts, work rules, state)
++    VertexShading,    ///< Shading vertices on the CPU for a draw that cannot use the GPU path
++    RasterizerSubmit, ///< Handing a draw to the host rasterizer and recording its commands
++    GspHle,           ///< GSP service overhead around GPU command submission
+     TextureUpload,    ///< Decoding guest textures and uploading them
+     ShaderCompile,    ///< Generating and compiling shaders and pipelines
+     Compose,          ///< Composing the screens at VBlank
+--- a/src/common/hitch_tracker.cpp
++++ b/src/common/hitch_tracker.cpp
+@@ -70,14 +70,17 @@
+ }
+ 
+ constexpr std::array<const char*, NUM_CATEGORIES> CATEGORY_NAMES{
+-    "cpu",      "gpu emu",    "textures",      "shaders", "compose",   "readback", "gpu wait",
+-    "gpu late", "render thr", "present queue", "sleep",   "oversleep", "off cpu",
++    "cpu",        "gpu emu",    "pica decode", "draw setup",  "vertex shade",
++    "raster submit", "gsp hle", "textures",    "shaders",     "compose",
++    "readback",   "gpu wait",   "gpu late",    "render thr",  "present queue",
++    "sleep",      "oversleep",  "off cpu",
+ };
+ 
+ constexpr std::array<const char*, NUM_CAUSES> CAUSE_NAMES{
+-    "emulated cpu",   "gpu emulation", "texture upload", "shader compile",  "screen compose",
+-    "gpu readback",   "gpu wait",      "gpu behind",     "render thread",   "present queue",
+-    "sleep",          "oversleep",     "off cpu",        "game frame time", "pipeline compile",
++    "emulated cpu",   "gpu emulation", "pica decode",   "draw setup",      "vertex shading",
++    "rasterizer submit", "gsp hle",    "texture upload", "shader compile", "screen compose",
++    "gpu readback",   "gpu wait",      "gpu behind",    "render thread",   "present queue",
++    "sleep",          "oversleep",     "off cpu",       "game frame time", "pipeline compile",
+     "image replaced", "shown late",    "unknown",
+ };
+ 
+--- a/src/video_core/pica/pica_core.cpp
++++ b/src/video_core/pica/pica_core.cpp
+@@ -386,6 +386,7 @@
+  * that would make debugging more complicated.
+  */
+ void PicaCore::ProcessCmdList(PAddr list, u32 size, bool ignore_list) [[hot]] {
++    CITRA_HITCH_SCOPE(PicaDecode);
+     if (ignore_list) {
+         list_copy = nullptr;
+         signal_interrupt(Service::GSP::InterruptId::P3D, delay_generator.CalculateAndResetDelay());
+@@ -2614,6 +2615,7 @@
+ }
+ 
+ void PicaCore::DrawArrays(bool is_indexed) {
++    CITRA_HITCH_SCOPE(DrawSetup);
+     MICROPROFILE_SCOPE(GPU_Drawing);
+     CITRA_TRACE_SCOPE_DETAIL("PICA::DrawArrays");
+     if ((Common::TraceMarkers::Experiments2() & Common::TraceMarkers::MeasureCommandLists) != 0)
+@@ -2713,7 +2715,12 @@
+                                    overwrites && may_overwrite_depth);
+ 
+     // Attempt to use hardware vertex shaders if possible.
+-    if (accelerate_draw && rasterizer->AccelerateDrawBatch(is_indexed)) {
++    bool accelerated = false;
++    {
++        CITRA_HITCH_SCOPE(RasterizerSubmit);
++        accelerated = accelerate_draw && rasterizer->AccelerateDrawBatch(is_indexed);
++    }
++    if (accelerated) {
+         rasterizer->NoteDrawOverwrites(false, false);
+         CITRA_TRACE_COUNT(HwDraws);
+         return;
+@@ -2726,6 +2733,7 @@
+     // We cannot accelerate the draw, so load and execute the vertex shader for each vertex.
+     {
+         CITRA_TRACE_SCOPE_DETAIL("PICA::SoftwareVertexShading");
++        CITRA_HITCH_SCOPE(VertexShading);
+         LoadVertices(is_indexed);
+     }
+ 
+@@ -2739,7 +2747,10 @@
+     if (on_its_own) {
+         sw_batch_open = false;
+         sw_batch_draws = 0;
+-        rasterizer->DrawTriangles();
++        {
++            CITRA_HITCH_SCOPE(RasterizerSubmit);
++            rasterizer->DrawTriangles();
++        }
+         rasterizer->NoteDrawOverwrites(false, false);
+     } else {
+         sw_batch_open = true;
+--- a/src/core/hle/service/gsp/gsp_gpu.cpp
++++ b/src/core/hle/service/gsp/gsp_gpu.cpp
+@@ -168,6 +168,7 @@
+  */
+ static Result WriteHWRegs(u32 base_address, u32 size_in_bytes, std::span<const u8> data,
+                           VideoCore::GPU& gpu) {
++    CITRA_HITCH_SCOPE(GspHle);
+     // This magic number is verified to be done by the gsp module
+     const u32 max_size_in_bytes = 0x80;
+ 
+@@ -214,6 +215,7 @@
+  */
+ static Result WriteHWRegsWithMask(u32 base_address, u32 size_in_bytes, std::span<const u8> data,
+                                   std::span<const u8> masks, VideoCore::GPU& gpu) {
++    CITRA_HITCH_SCOPE(GspHle);
+     // This magic number is verified to be done by the gsp module
+     const u32 max_size_in_bytes = 0x80;
+ 
+@@ -343,6 +345,7 @@
+ }
+ 
+ void GSP_GPU::WriteHWRegRepeat(Kernel::HLERequestContext& ctx) {
++    CITRA_HITCH_SCOPE(GspHle);
+     IPC::RequestParser rp(ctx);
+     const u32 reg_addr = rp.Pop<u32>();
+     // Real HW ignores this.
+@@ -834,6 +837,7 @@
+ }
+ 
+ void GSP_GPU::TriggerCmdReqQueue(Kernel::HLERequestContext& ctx) {
++    CITRA_HITCH_SCOPE(GspHle);
+     IPC::RequestParser rp(ctx);
+ 
+     if (thread_id_with_rights == std::numeric_limits<u32>::max()) {
+--- a/src/citra_libretro/citra_libretro.cpp
++++ b/src/citra_libretro/citra_libretro.cpp
+@@ -37,6 +37,7 @@
+ #include "citra_libretro/input/input_factory.h"
+ 
+ #include "common/arch.h"
++#include "common/hitch_tracker.h"
+ #if CITRA_ARCH(x86_64)
+ #include "common/x64/cpu_detect.h"
+ #endif
+@@ -860,3 +861,10 @@
+ void retro_cheat_reset() {}
+ 
+ void retro_cheat_set(unsigned index, bool enabled, const char* code) {}
++
++
++extern "C" const char* neroli_hitch_summary() {
++    static std::string text;
++    text = Common::Hitches::OverlayText();
++    return text.c_str();
++}

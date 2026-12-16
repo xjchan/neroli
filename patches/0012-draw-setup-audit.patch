@@ -1,0 +1,70 @@
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -50,6 +50,10 @@
+     double vertex_ms{};
+     double shader_ms{};
+     double draw_ms{};
++    double sync_ms{};
++    double surfaces_ms{};
++    double textures_ms{};
++    double uniforms_ms{};
+ };
+ DrawAudit g_draw_audit;
+ std::chrono::steady_clock::time_point g_draw_audit_last;
+@@ -80,6 +84,11 @@
+              g_draw_audit.lookup_ms / n, g_draw_audit.scan_ms / n,
+              g_draw_audit.vertex_ms / n, g_draw_audit.shader_ms / n,
+              g_draw_audit.draw_ms / n);
++    LOG_INFO(Render_Vulkan,
++             "Draw setup audit 10s: sync {:.3f} ms, surfaces {:.3f}, textures {:.3f}, "
++             "uniforms {:.3f} ms a draw",
++             g_draw_audit.sync_ms / n, g_draw_audit.surfaces_ms / n,
++             g_draw_audit.textures_ms / n, g_draw_audit.uniforms_ms / n);
+     g_draw_audit = DrawAudit{};
+     g_draw_audit_last = now;
+ }
+@@ -989,7 +998,9 @@
+ 
+ bool RasterizerVulkan::Draw(bool accelerate, bool is_indexed) {
+     MICROPROFILE_SCOPE(Vulkan_Drawing);
++    const auto audit_sync0 = std::chrono::steady_clock::now();
+     SyncDrawState();
++    if (g_draw_audit_on) g_draw_audit.sync_ms += AuditMs(audit_sync0, std::chrono::steady_clock::now());
+ 
+     const bool shadow_rendering = regs.framebuffer.IsShadowRendering();
+     const bool has_stencil = regs.framebuffer.HasStencil();
+@@ -1049,8 +1060,10 @@
+         next_draw_overwrites_depth && write_depth_fb && !shadow_rendering &&
+         (Common::TraceMarkers::Experiments3() & Common::TraceMarkers::LoadOverwrittenDepth) == 0;
+     const bool overwrites_color = next_draw_overwrites_color && write_color_fb && !shadow_rendering;
++    const auto audit_surf0 = std::chrono::steady_clock::now();
+     auto fb_helper = res_cache.GetFramebufferSurfaces(using_color_fb, using_depth_fb,
+                                                       depth_overwritten, overwrites_color);
++    if (g_draw_audit_on) g_draw_audit.surfaces_ms += AuditMs(audit_surf0, std::chrono::steady_clock::now());
+     fb_helper.SetWrittenAttachments(needs_color_fb, needs_depth_fb);
+     const Framebuffer* framebuffer = fb_helper.Framebuffer();
+     if (!framebuffer->Handle()) {
+@@ -1082,9 +1095,11 @@
+ 
+     // Sync and bind the texture surfaces
+     const bool overwrites_depth = next_draw_overwrites_depth && write_depth_fb && !shadow_rendering;
++    const auto audit_tex0 = std::chrono::steady_clock::now();
+     SyncTextureUnits(framebuffer, draw_rect, overwrites_color);
+     framebuffer = fb_helper.Refresh();
+     SyncUtilityTextures(framebuffer);
++    if (g_draw_audit_on) g_draw_audit.textures_ms += AuditMs(audit_tex0, std::chrono::steady_clock::now());
+ 
+     // Sync and bind the shader. With Z-buffering the viewport applies the PICA depth range, so
+     // the shader does not write depth and the host GPU can reject hidden fragments early.
+@@ -1125,9 +1140,11 @@
+     pipeline_info.dynamic_info.depth_max = depth_range ? depth_range->max_depth : 1.f;
+ 
+     // Sync the LUTs within the texture buffer
++    const auto audit_uni0 = std::chrono::steady_clock::now();
+     SyncAndUploadLUTs();
+     SyncAndUploadLUTsLF();
+     UploadUniforms(accelerate);
++    if (g_draw_audit_on) g_draw_audit.uniforms_ms += AuditMs(audit_uni0, std::chrono::steady_clock::now());
+ 
+     // Begin rendering
+     CITRA_FRAME_DUMP("  vk draw rect {},{} {}x{}", draw_rect.left, draw_rect.bottom,

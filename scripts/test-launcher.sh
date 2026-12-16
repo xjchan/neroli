@@ -11,19 +11,28 @@
 #   DEVICE=... scripts/test-launcher.sh [extra args for run.py]
 #
 # Env: GAME, DRIVER (NEROLI_DRIVER override), WAIT (seconds).
+#      NEROLI_CORE_CANDIDATE, NEROLI_READ_CLEAR_WRITTEN, VKTEST_FRAMES,
+#      VK_KMS_TRACE / VK_KMS_TRACE_FROM, NEROLI_LOAD_STATE, PAD_MODE / PAD_SECONDS
+#      and QUIT_MODE are forwarded to the app.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 DEVICE=${DEVICE:-root@192.168.1.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 WAIT=${WAIT:-120}
-SSH="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -i $KEY"
+SSH="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -i $KEY"
+SCP="scp -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -o ServerAliveInterval=30 -o ServerAliveCountMax=10 -i $KEY"
 VERSION=$($SSH "$DEVICE" 'cat /data/banana/neroli/current 2>/dev/null' || true)
 [ -n "${VERSION:-}" ] || { echo "app not installed" >&2; exit 1; }
 LOG="$ROOT/artifacts/launcher-$VERSION-$(date +%Y%m%d-%H%M%S).log"
+PAD=$ROOT/build/bench/uinput_pad
+if [ -x "$PAD" ]; then
+    $SCP "$PAD" "$DEVICE:/tmp/uinput_pad"
+    $SSH "$DEVICE" 'chmod +x /tmp/uinput_pad'
+fi
 
 shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"; }
-REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") VK_KMS_DUMP=$(shq "${VK_KMS_DUMP:-}") VK_KMS_DUMP_AT=$(shq "${VK_KMS_DUMP_AT:-}") sh -s"
+REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") VK_KMS_DUMP=$(shq "${VK_KMS_DUMP:-}") VK_KMS_DUMP_AT=$(shq "${VK_KMS_DUMP_AT:-}") NEROLI_CORE_CANDIDATE=$(shq "${NEROLI_CORE_CANDIDATE:-}") NEROLI_READ_CLEAR_WRITTEN=$(shq "${NEROLI_READ_CLEAR_WRITTEN:-}") VKTEST_FRAMES=$(shq "${VKTEST_FRAMES:-}") VK_KMS_TRACE=$(shq "${VK_KMS_TRACE:-}") VK_KMS_TRACE_FROM=$(shq "${VK_KMS_TRACE_FROM:-}") NEROLI_LOAD_STATE=$(shq "${NEROLI_LOAD_STATE:-}") PAD_MODE=$(shq "${PAD_MODE:-}") PAD_SECONDS=$(shq "${PAD_SECONDS:-45}") sh -s"
 $SSH "$DEVICE" "$REMOTE" <<'EOF' | tee "$LOG"
 set -u
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }
@@ -61,6 +70,17 @@ if [ -n "${QUIT_MODE:-}" ]; then
         VK_KMS_INPUT=$(cat /tmp/pad-node.txt)
         export VK_KMS_INPUT
         echo "input pad: $VK_KMS_INPUT (Menu quits after ~13 s)"
+    fi
+fi
+if [ -n "${PAD_MODE:-}" ] && [ -z "${VK_KMS_INPUT:-}" ]; then
+    rm -f /tmp/pad-node.txt
+    /tmp/uinput_pad "$PAD_SECONDS" "$PAD_MODE" > /tmp/pad-node.txt 2>/tmp/pad-err.txt &
+    i=0
+    while [ ! -s /tmp/pad-node.txt ] && [ "$i" -lt 20 ]; do sleep 1; i=$((i + 1)); done
+    if [ -s /tmp/pad-node.txt ]; then
+        VK_KMS_INPUT=$(cat /tmp/pad-node.txt)
+        export VK_KMS_INPUT
+        echo "input pad: $VK_KMS_INPUT (mode $PAD_MODE for ${PAD_SECONDS}s)"
     fi
 fi
 /data/banana/neroli/neroli-3ds "$GAME" &

@@ -1,0 +1,171 @@
+--- a/src/core/memory.cpp
++++ b/src/core/memory.cpp
+@@ -5,6 +5,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
++#include <chrono>
+ #include <csignal>
+ #include <cstdlib>
+ #include <cstring>
+@@ -158,6 +159,16 @@
+     return allowed;
+ }
+ 
++/// Temporary diagnostic: log reads that wait on what queued commands write
++/// (NEROLI_HAZARD_LOG=1). Off by default.
++bool HazardLogAllowed() {
++    static const bool allowed = [] {
++        const char* const value = std::getenv("NEROLI_HAZARD_LOG");
++        return value != nullptr && value[0] != '\0' && value[0] != '0';
++    }();
++    return allowed;
++}
++
+ /// After a read has waited for the decoder, forget that the page was written by the
+ /// GPU, so later hand-overs do not shut it again unless something writes it anew.
+ /// Default on; NEROLI_READ_CLEAR_WRITTEN=0 restores the old behaviour.
+@@ -169,6 +180,17 @@
+     return allowed;
+ }
+ 
++/// The physical address a hazard diagnostic should watch (NEROLI_HAZARD_ADDR, hex).
++PAddr HazardAddress() {
++    static const PAddr address = [] {
++        const char* const value = std::getenv("NEROLI_HAZARD_ADDR");
++        return value != nullptr && value[0] != '\0'
++                   ? static_cast<PAddr>(std::strtoull(value, nullptr, 16))
++                   : PAddr{0};
++    }();
++    return address;
++}
++
+ /// One of the emulated system's memories: a part of the shared backing if there is one, or
+ /// memory of its own
+ class RamBlock {
+@@ -1384,7 +1406,52 @@
+                 system.GPU().HasPendingWork()) {
+                 NoteWriteToGpuWritten(physical_start, overlap_size);
+             }
++            const bool hazard_sample = kind == VideoCore::GPU::WaitReason::ReadGpuWritten &&
++                                       HazardLogAllowed() && overlap_size <= 8;
++            u64 hazard_before = 0;
++            u64 hazard_after = 0;
++            if (hazard_sample) {
++                std::memcpy(&hazard_before, RasterizerCachePointer(overlap_start), overlap_size);
++            }
++            const auto hazard_wait_start = std::chrono::steady_clock::now();
+             system.GPU().WaitIdle(kind);
++            if (kind == VideoCore::GPU::WaitReason::ReadGpuWritten && HazardLogAllowed()) {
++                const double hazard_ms =
++                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() -
++                                                              hazard_wait_start)
++                        .count();
++                if (hazard_ms >= 0.5) {
++                    if (hazard_sample) {
++                        std::memcpy(&hazard_after, RasterizerCachePointer(overlap_start),
++                                    overlap_size);
++                    }
++                    bool surface = false;
++                    bool written = false;
++                    bool watched = false;
++                    u32 hazard_done = 0;
++                    while (hazard_done < overlap_size) {
++                        const auto page = CellPage(physical_start + hazard_done);
++                        if (page) {
++                            const u32 in_page = (physical_start + hazard_done) & CITRA_PAGE_MASK;
++                            const u32 take =
++                                std::min(overlap_size - hazard_done, CITRA_PAGE_SIZE - in_page);
++                            const u64 mask = CellMask(in_page, in_page + take - 1);
++                            surface |= (surface_cells[*page] & mask) != 0;
++                            written |= (written_cells[*page] & mask) != 0;
++                            watched |= watch_marker.IsCached(overlap_start + hazard_done);
++                            hazard_done += take;
++                        } else {
++                            break;
++                        }
++                    }
++                    LOG_INFO(HW_Memory,
++                             "HAZARD read {:08X} phys {:08X} size {} pc {:08X} wait {:.2f} ms "
++                             "beside {} surface {} written {} watched {} was {:X} now {:X}",
++                             overlap_start, physical_start, overlap_size, GetPC(), hazard_ms,
++                             ReadIsBesideGpuWritten(overlap_start, physical_start, overlap_size),
++                             surface, written, watched, hazard_before, hazard_after);
++                }
++            }
+ 
+             auto* rasterizer = renderer.Rasterizer();
+             Common::Hitches::NoteGpuCall(mode == FlushMode::Flush
+@@ -2325,6 +2392,10 @@
+ }
+ 
+ void MemorySystem::NoteGpuWritten(PAddr addr, u32 size) {
++    if (HazardLogAllowed() && HazardAddress() != 0 && addr <= HazardAddress() &&
++        HazardAddress() < u64{addr} + size) {
++        LOG_INFO(HW_Memory, "HAZARD gpu write {:08X}+{}", addr, size);
++    }
+     impl->NoteGpuPages(addr, size, 2, GpuReference::Other);
+ }
+ 
+@@ -2363,6 +2434,13 @@
+                                     std::vector<u32>& snapshot_pages,
+                                     std::vector<u8>& snapshot_bytes) {
+     const Common::FrameTrace::Scope frame_trace{Common::FrameTrace::Cat::HandOver};
++    if (HazardLogAllowed() && HazardAddress() != 0) {
++        static std::atomic<u32> hazard_calls{0};
++        if (hazard_calls.fetch_add(1, std::memory_order_relaxed) < 5) {
++            LOG_INFO(HW_Memory, "HAZARD arm call list {} transfer {} written {}",
++                     for_list, for_transfer, written.size());
++        }
++    }
+     if (impl->has_unheld.load(std::memory_order_relaxed)) [[unlikely]] {
+         // Pages the decoder read without a copy: what the draws of their list told was not
+         // all that was read of them. Copied for every list for a while.
+@@ -2409,6 +2487,14 @@
+         if (size == 0) {
+             continue;
+         }
++        if (HazardLogAllowed() && HazardAddress() != 0 && addr <= HazardAddress() &&
++            HazardAddress() < u64{addr} + size) {
++            LOG_INFO(HW_Memory,
++                     "HAZARD write span {:08X}+{} for_list {} for_transfer {} source {:08X}+{} "
++                     "queued {} done {} vblank {}",
++                     addr, size, for_list, for_transfer, source_addr, source_size, queued_before,
++                     done, impl->late_vblank);
++        }
+         impl->NoteWrittenCells(addr, size);
+         const u64 last = u64{addr} + size - 1;
+         for (u64 at = addr & ~CITRA_PAGE_MASK; at <= last; at += CITRA_PAGE_SIZE) {
+@@ -2577,6 +2663,21 @@
+             }
+         }
+     };
++    if (HazardLogAllowed() && HazardAddress() != 0) {
++        const auto target_page = Impl::CellPage(HazardAddress());
++        if (target_page) {
++            const bool fresh = std::find(fresh_written.begin(), fresh_written.end(),
++                                         *target_page) != fresh_written.end();
++            const bool waiting = std::find(impl->to_shut.begin(), impl->to_shut.end(),
++                                           *target_page) != impl->to_shut.end();
++            if (fresh || waiting) {
++                LOG_INFO(HW_Memory,
++                         "HAZARD shut source fresh {} to_shut {} for_list {} for_transfer {} "
++                         "vblank {}",
++                         fresh, waiting, for_list, for_transfer, impl->late_vblank);
++            }
++        }
++    }
+     if (for_list) {
+         arm(impl->to_arm, 2, 2);
+     }
+@@ -2598,6 +2699,10 @@
+             continue;
+         }
+         u8& bits = state[*page];
++        if (HazardLogAllowed() && HazardAddress() != 0 && *page == Impl::CellPage(HazardAddress())) {
++            LOG_INFO(HW_Memory, "HAZARD disarm {:08X}+{} written {} bits {:X}",
++                     addr, size, written, bits);
++        }
+         // What the decoder reads may be read by the game as well. A page that is written is
+         // one the game keeps writing, as a rule: copied at hand-overs from here on, not armed
+         // (the decoder has been waited for, nothing is left that reads it where it is)

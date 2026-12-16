@@ -1,0 +1,87 @@
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -2,11 +2,14 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <atomic>
+ #include <chrono>
+ #include <cmath>
+ #include <cstdlib>
++#include <memory>
+ #include "common/alignment.h"
+ #include "common/data_cache.h"
++#include "common/hash.h"
+ #include "common/hitch_tracker.h"
+ #include "common/literals.h"
+ #include "common/logging/log.h"
+@@ -59,6 +62,17 @@
+ DrawAudit g_draw_audit;
+ std::chrono::steady_clock::time_point g_draw_audit_last;
+ 
++struct DrawSnapshotJob {
++    Pica::RegsInternal regs;
++    PipelineInfo pipeline_info;
++    u64 expected_regs{};
++    u64 expected_pipeline{};
++    u64 copy_ns{};
++};
++std::atomic<u64> g_snapshot_jobs{};
++std::atomic<u64> g_snapshot_mismatches{};
++std::atomic<u64> g_snapshot_copy_ns{};
++std::atomic<u64> g_snapshot_hash_ns{};
+ const bool g_draw_audit_on = std::getenv("NEROLI_DRAW_AUDIT") != nullptr;
+ 
+ double AuditMs(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+@@ -1239,6 +1253,51 @@
+ 
+     vertex_batch.clear();
+ 
++    // Stage 5 prototype: hand a copy of the draw state to the existing Vulkan
++    // recording thread and verify that the copy arrives unchanged.  This is not
++    // a draw submission path yet; it measures the snapshot handoff before any
++    // renderer state is moved out of this thread.
++    static const bool snapshot_on = std::getenv("NEROLI_DRAW_SNAPSHOT") != nullptr;
++    if (snapshot_on) {
++        const auto copy_start = std::chrono::steady_clock::now();
++        auto job = std::make_shared<DrawSnapshotJob>();
++        job->regs = regs;
++        job->pipeline_info = pipeline_info;
++        job->expected_regs = Common::ComputeHash64(&job->regs, sizeof(job->regs));
++        job->expected_pipeline =
++            Common::ComputeHash64(&job->pipeline_info.state, sizeof(job->pipeline_info.state));
++        job->copy_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                           std::chrono::steady_clock::now() - copy_start)
++                           .count();
++        scheduler.Record([job](vk::CommandBuffer) {
++            const auto hash_start = std::chrono::steady_clock::now();
++            const u64 regs_hash = Common::ComputeHash64(&job->regs, sizeof(job->regs));
++            const u64 pipeline_hash = Common::ComputeHash64(
++                &job->pipeline_info.state, sizeof(job->pipeline_info.state));
++            const u64 hash_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                                    std::chrono::steady_clock::now() - hash_start)
++                                    .count();
++            const u64 jobs = ++g_snapshot_jobs;
++            g_snapshot_copy_ns += job->copy_ns;
++            g_snapshot_hash_ns += hash_ns;
++            if (regs_hash != job->expected_regs || pipeline_hash != job->expected_pipeline) {
++                ++g_snapshot_mismatches;
++                LOG_ERROR(Render_Vulkan,
++                          "Snapshot mismatch: regs {:016X}/{:016X}, pipeline {:016X}/{:016X}",
++                          regs_hash, job->expected_regs, pipeline_hash,
++                          job->expected_pipeline);
++            }
++            if (jobs % 1000 == 0) {
++                LOG_INFO(Render_Vulkan,
++                         "Snapshot audit 1000 draws: copy {:.3f} ms, hash {:.3f} ms, "
++                         "mismatches {}",
++                         static_cast<double>(g_snapshot_copy_ns.load()) / jobs / 1.e6,
++                         static_cast<double>(g_snapshot_hash_ns.load()) / jobs / 1.e6,
++                         g_snapshot_mismatches.load());
++            }
++        });
++    }
++
+     CITRA_FRAME_DUMP_GPU_TIME_OF_DRAW(scheduler);
+     return succeeded;
+ }

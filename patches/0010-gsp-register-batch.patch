@@ -1,0 +1,144 @@
+--- a/src/video_core/gpu.h
++++ b/src/video_core/gpu.h
+@@ -138,6 +138,11 @@
+     /// Writes the provided value to the GPU virtual address.
+     void WriteReg(VAddr addr, u32 data);
+ 
++    /// Writes a run of consecutive registers, waiting for the GPU once instead of once a
++    /// register.  A trigger register still waits and is dispatched individually so ordering
++    /// stays what WriteReg gives it.
++    void WriteRegs(VAddr addr, const u32* data, std::size_t count);
++
+     /// Returns a mutable reference to the renderer.
+     [[nodiscard]] VideoCore::RendererBase& Renderer();
+ 
+--- a/src/video_core/gpu.cpp
++++ b/src/video_core/gpu.cpp
+@@ -1539,52 +1539,66 @@
+ }
+ 
+ void GPU::WriteReg(VAddr addr, u32 data) {
++    WriteRegs(addr, &data, 1);
++}
++
++void GPU::WriteRegs(VAddr addr, const u32* data, std::size_t count) {
++    if (count == 0) {
++        return;
++    }
+     WaitIdle(WaitReason::Register);
+     // Registers written this way include the ones that select and configure what is displayed
+     impl->renderer->NotifyScreenChanged();
+ 
+-    switch (addr & 0xFFFFF000) {
+-    case VADDR_LCD: {
+-        const u32 offset = addr - VADDR_LCD;
+-        const u32 index = offset / sizeof(u32);
+-        ASSERT(addr % sizeof(u32) == 0);
+-        ASSERT(index < Pica::RegsLcd::NumIds());
+-        impl->pica.regs_lcd[index] = data;
+-        break;
+-    }
+-    case VADDR_GPU:
+-    case VADDR_GPU + 0x1000: {
+-        const u32 offset = addr - VADDR_GPU;
+-        const u32 index = offset / sizeof(u32);
+-
+-        ASSERT(addr % sizeof(u32) == 0);
+-        ASSERT(index < Pica::PicaCore::Regs::NUM_REGS);
+-        impl->pica.regs.reg_array[index] = data;
+-
+-        // Handle registers that trigger GPU actions
+-        switch (index) {
+-        case GPU_REG_INDEX(memory_fill_config[0].trigger):
+-            RunOnGpuThread([this] { MemoryFill(0, 0); });
+-            break;
+-        case GPU_REG_INDEX(memory_fill_config[1].trigger):
+-            RunOnGpuThread([this] { MemoryFill(1, 1); });
+-            break;
+-        case GPU_REG_INDEX(display_transfer_config.trigger):
+-            RunOnGpuThread([this] { MemoryTransfer(); });
+-            break;
+-        case GPU_REG_INDEX(internal.pipeline.command_buffer.trigger[0]):
+-            RunOnGpuThread([this] { SubmitCmdList(0); });
++    for (std::size_t i = 0; i < count; i++, addr += sizeof(u32)) {
++        const u32 value = data[i];
++        switch (addr & 0xFFFFF000) {
++        case VADDR_LCD: {
++            const u32 offset = addr - VADDR_LCD;
++            const u32 index = offset / sizeof(u32);
++            ASSERT(addr % sizeof(u32) == 0);
++            ASSERT(index < Pica::RegsLcd::NumIds());
++            impl->pica.regs_lcd[index] = value;
+             break;
+-        case GPU_REG_INDEX(internal.pipeline.command_buffer.trigger[1]):
+-            RunOnGpuThread([this] { SubmitCmdList(1); });
++        }
++        case VADDR_GPU:
++        case VADDR_GPU + 0x1000: {
++            const u32 index = (addr - VADDR_GPU) / sizeof(u32);
++
++            ASSERT(addr % sizeof(u32) == 0);
++            ASSERT(index < Pica::PicaCore::Regs::NUM_REGS);
++
++            // Handle registers that trigger GPU actions.  They keep the per-register wait
++            // and dispatch path so a write after a trigger still waits for it.
++            switch (index) {
++            case GPU_REG_INDEX(memory_fill_config[0].trigger):
++            case GPU_REG_INDEX(memory_fill_config[1].trigger):
++            case GPU_REG_INDEX(display_transfer_config.trigger):
++            case GPU_REG_INDEX(internal.pipeline.command_buffer.trigger[0]):
++            case GPU_REG_INDEX(internal.pipeline.command_buffer.trigger[1]):
++                WaitIdle(WaitReason::Register);
++                impl->pica.regs.reg_array[index] = value;
++                if (index == GPU_REG_INDEX(memory_fill_config[0].trigger)) {
++                    RunOnGpuThread([this] { MemoryFill(0, 0); });
++                } else if (index == GPU_REG_INDEX(memory_fill_config[1].trigger)) {
++                    RunOnGpuThread([this] { MemoryFill(1, 1); });
++                } else if (index == GPU_REG_INDEX(display_transfer_config.trigger)) {
++                    RunOnGpuThread([this] { MemoryTransfer(); });
++                } else if (index == GPU_REG_INDEX(internal.pipeline.command_buffer.trigger[0])) {
++                    RunOnGpuThread([this] { SubmitCmdList(0); });
++                } else {
++                    RunOnGpuThread([this] { SubmitCmdList(1); });
++                }
++                break;
++            default:
++                impl->pica.regs.reg_array[index] = value;
++                break;
++            }
+             break;
++        }
+         default:
+-            break;
++            UNREACHABLE_MSG("Write to unknown GPU address {:#08X}", addr);
+         }
+-        break;
+-    }
+-    default:
+-        UNREACHABLE_MSG("Write to unknown GPU address {:#08X}", addr);
+     }
+ }
+ 
+--- a/src/core/hle/service/gsp/gsp_gpu.cpp
++++ b/src/core/hle/service/gsp/gsp_gpu.cpp
+@@ -189,16 +189,10 @@
+         return ResultRegsMisaligned;
+     }
+ 
+-    std::size_t offset = 0;
+-    while (size_in_bytes > 0) {
+-        u32 value;
+-        std::memcpy(&value, &data[offset], sizeof(u32));
+-        gpu.WriteReg(REGS_BEGIN + base_address, value);
+-
+-        size_in_bytes -= 4;
+-        offset += 4;
+-        base_address += 4;
+-    }
++    std::array<u32, 0x80 / sizeof(u32)> values{};
++    const u32 count = size_in_bytes / sizeof(u32);
++    std::memcpy(values.data(), data.data(), size_in_bytes);
++    gpu.WriteRegs(REGS_BEGIN + base_address, values.data(), count);
+ 
+     return ResultSuccess;
+ }

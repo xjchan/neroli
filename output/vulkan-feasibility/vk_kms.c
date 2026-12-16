@@ -22,6 +22,7 @@
 #include <pthread.h>
 #include <sched.h>
 #include <dirent.h>
+#include <sys/syscall.h>
 #include <strings.h>
 #include <alsa/asoundlib.h>
 #include <math.h>
@@ -217,6 +218,26 @@ static volatile sig_atomic_t g_quit;
  * lock_queue/unlock_queue are the interface's serialisation points), so our
  * presentation submits take the same lock. */
 static pthread_mutex_t g_queue_lock = PTHREAD_MUTEX_INITIALIZER;
+
+/* With the GPU decoder thread the core presents the last frame while the main
+ * thread may already be opening the quick menu.  The KMS page-flip/event state
+ * is shared and not safe to use from both threads.  The menu therefore pauses
+ * the core's presents while it owns the display; this waits for an already
+ * running present before the menu's first flip. */
+static pthread_mutex_t g_present_lock = PTHREAD_MUTEX_INITIALIZER;
+static int g_present_paused;
+
+static void pause_game_presents(void) {
+    pthread_mutex_lock(&g_present_lock);
+    g_present_paused = 1;
+    pthread_mutex_unlock(&g_present_lock);
+}
+
+static void resume_game_presents(void) {
+    pthread_mutex_lock(&g_present_lock);
+    g_present_paused = 0;
+    pthread_mutex_unlock(&g_present_lock);
+}
 
 /* app_* settings are the frontend's own; defined with the settings table. */
 static int app_flag(const char *key);
@@ -490,6 +511,173 @@ static double now_ms(void) {
     return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
 }
 
+static double thread_cpu_ms(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1e6;
+}
+
+/* ---- optional per-frame / per-thread trace (VK_KMS_TRACE=1) ---------------
+ * Frame percentiles separate the time spent in retro_run() (CPU side plus the
+ * core's GPU waits) from the presenter's vblank wait and blit.  The sampler
+ * reads /proc/self/task so a frame that is CPU-bound names the thread that
+ * spent it.  Off unless VK_KMS_TRACE is set; no effect on the normal path. */
+#define TRACE_CAP 65536
+#define TRACE_MAX_TIDS 64
+static int g_trace;
+static volatile sig_atomic_t g_trace_stop;
+static pthread_t g_trace_thread;
+static int g_t_n;
+static double g_t_interval[TRACE_CAP], g_t_core[TRACE_CAP], g_t_present[TRACE_CAP];
+static double g_t_wait[TRACE_CAP], g_t_blit[TRACE_CAP], g_t_cpu[TRACE_CAP], g_t_tcpu[TRACE_CAP];
+static double g_t_gap[TRACE_CAP];
+static int g_trace_from;
+static const char *(*g_hitch_summary)(void);
+struct trace_tid {
+    pid_t tid;
+    char comm[32];
+    unsigned long long utime, stime;
+    int have;
+};
+static struct trace_tid g_tids[TRACE_MAX_TIDS];
+static int g_tid_count;
+
+static int trace_cmp(const void *a, const void *b) {
+    const double x = *(const double *)a, y = *(const double *)b;
+    return x < y ? -1 : x > y ? 1 : 0;
+}
+
+static void trace_pct(const char *name, double *v, int n) {
+    double sum = 0;
+    for (int i = 0; i < n; i++) sum += v[i];
+    qsort(v, n, sizeof(*v), trace_cmp);
+    const int i50 = (int)(0.50 * (n - 1)), i95 = (int)(0.95 * (n - 1)), i99 = (int)(0.99 * (n - 1));
+    fprintf(stderr, "TRACE %-9s mean=%.3f p50=%.3f p95=%.3f p99=%.3f max=%.3f ms\n",
+            name, sum / n, v[i50], v[i95], v[i99], v[n - 1]);
+}
+
+static void trace_add(double interval, double core, double present, double wait, double blit,
+                      double cpu, double tcpu, double gap) {
+    if (!g_trace || g_t_n >= TRACE_CAP) return;
+    const int i = g_t_n++;
+    g_t_interval[i] = interval; g_t_core[i] = core; g_t_present[i] = present;
+    g_t_wait[i] = wait; g_t_blit[i] = blit; g_t_cpu[i] = cpu; g_t_tcpu[i] = tcpu;
+    g_t_gap[i] = gap;
+}
+
+static void trace_dump(void) {
+    if (!g_trace || g_t_n == 0) return;
+    int over167 = 0, over20 = 0, over33 = 0;
+    for (int i = 0; i < g_t_n; i++) {
+        if (g_t_interval[i] > 16.667) over167++;
+        if (g_t_interval[i] > 20.0) over20++;
+        if (g_t_interval[i] > 33.0) over33++;
+    }
+    fprintf(stderr, "TRACE frames=%d over16.7=%d over20=%d over33=%d\n",
+            g_t_n, over167, over20, over33);
+    trace_pct("interval", g_t_interval, g_t_n);
+    trace_pct("retro_run", g_t_core, g_t_n);
+    trace_pct("present", g_t_present, g_t_n);
+    trace_pct("  wait", g_t_wait, g_t_n);
+    trace_pct("  blit", g_t_blit, g_t_n);
+    trace_pct("cpu_only", g_t_cpu, g_t_n);
+    trace_pct("cpu_thr", g_t_tcpu, g_t_n);
+    trace_pct("gap", g_t_gap, g_t_n);
+}
+
+/* /proc/self/task/<tid>/stat: comm in parentheses, then fields 3..15. */
+static int trace_read_stat(pid_t tid, char *comm, size_t comm_size,
+                           unsigned long long *utime, unsigned long long *stime) {
+    char path[64], buf[512];
+    snprintf(path, sizeof(path), "/proc/self/task/%d/stat", tid);
+    FILE *f = fopen(path, "r");
+    if (!f) return -1;
+    if (!fgets(buf, sizeof(buf), f)) { fclose(f); return -1; }
+    fclose(f);
+    char *lp = strchr(buf, '('), *rp = strrchr(buf, ')');
+    if (!lp || !rp || rp <= lp) return -1;
+    size_t n = (size_t)(rp - lp - 1);
+    if (n >= comm_size) n = comm_size - 1;
+    memcpy(comm, lp + 1, n);
+    comm[n] = '\0';
+    char state;
+    if (sscanf(rp + 1, " %c %*s %*s %*s %*s %*s %*s %*s %*s %*s %*s %llu %llu",
+               &state, utime, stime) != 3) return -1;
+    return 0;
+}
+
+static void trace_sample(void) {
+    static double last_ms;
+    const double now = now_ms();
+    const double dt = last_ms > 0 ? (now - last_ms) / 1000.0 : 0;
+    last_ms = now;
+    const long hz = sysconf(_SC_CLK_TCK);
+    const pid_t self = (pid_t)syscall(SYS_gettid);
+    unsigned long long total = 0;
+    DIR *d = opendir("/proc/self/task");
+    if (!d) return;
+    struct dirent *e;
+    while ((e = readdir(d))) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        const pid_t tid = (pid_t)atoi(e->d_name);
+        if (tid == self) continue;
+        char comm[32];
+        unsigned long long ut, st;
+        if (trace_read_stat(tid, comm, sizeof(comm), &ut, &st)) continue;
+        int slot = -1;
+        for (int i = 0; i < g_tid_count; i++)
+            if (g_tids[i].tid == tid) { slot = i; break; }
+        if (slot < 0) {
+            if (g_tid_count >= TRACE_MAX_TIDS) continue;
+            slot = g_tid_count++;
+            g_tids[slot].tid = tid;
+            snprintf(g_tids[slot].comm, sizeof(g_tids[slot].comm), "%s", comm);
+            g_tids[slot].have = 1;
+            g_tids[slot].utime = ut;
+            g_tids[slot].stime = st;
+            fprintf(stderr, "TRACE THREAD base tid=%d comm=%s cpu=%.1fms\n", tid, comm,
+                    hz > 0 ? (double)(ut + st) * 1000.0 / hz : 0.0);
+            continue;
+        }
+        const double ms = hz > 0 ? (double)((ut - g_tids[slot].utime) + (st - g_tids[slot].stime)) *
+                                      1000.0 / hz : 0.0;
+        g_tids[slot].utime = ut;
+        g_tids[slot].stime = st;
+        total += (unsigned long long)(ms > 0 ? ms + 0.5 : 0);
+        fprintf(stderr, "TRACE THREAD dt=%.1fs tid=%d comm=%s cpu=%.2fms\n", dt, tid, comm, ms);
+    }
+    closedir(d);
+    if (dt > 0) fprintf(stderr, "TRACE THREADS dt=%.1fs total=%.1fms\n", dt, (double)total);
+}
+
+static void *trace_thread_fn(void *arg) {
+    (void)arg;
+    for (int tick = 0; tick < 36000 && !g_trace_stop; tick++) {
+        usleep(100000);
+        if (tick % 20 == 19) trace_sample();
+    }
+    return NULL;
+}
+
+static void trace_init(void) {
+    const char *env = getenv("VK_KMS_TRACE");
+    if (!env || !atoi(env)) return;
+    if (getenv("VK_KMS_TRACE_FROM")) g_trace_from = atoi(getenv("VK_KMS_TRACE_FROM"));
+    g_trace = 1;
+    if (pthread_create(&g_trace_thread, NULL, trace_thread_fn, NULL) != 0) {
+        perror("TRACE: pthread_create");
+        g_trace = 0;
+    }
+}
+
+static void trace_finish(void) {
+    if (!g_trace) return;
+    g_trace_stop = 1;
+    pthread_join(g_trace_thread, NULL);
+    trace_dump();
+    g_trace = 0;
+}
+
 static const char *const DIG[10][7] = {
     { ".###.", "#...#", "#..##", "#.#.#", "##..#", "#...#", ".###." }, { "..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###." },
     { ".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####" }, { "#####", "...#.", "..#..", "...#.", "....#", "#...#", ".###." },
@@ -710,8 +898,12 @@ static void set_image_cb(void *handle, const struct retro_vulkan_image *image,
                          uint32_t src_queue_family) {
     (void)handle; (void)num_semaphores; (void)semaphores; (void)src_queue_family;
     if (!image || !image->create_info.image) return;
-    kms_show(image->create_info.image, image->image_layout,
-             image->create_info.format, g_src_w, g_src_h);
+    pthread_mutex_lock(&g_present_lock);
+    if (!g_present_paused) {
+        kms_show(image->create_info.image, image->image_layout,
+                 image->create_info.format, g_src_w, g_src_h);
+    }
+    pthread_mutex_unlock(&g_present_lock);
 }
 static uint32_t get_sync_index_cb(void *handle) { (void)handle; return 0; }
 static uint32_t get_sync_index_mask_cb(void *handle) { (void)handle; return 1; }
@@ -1419,9 +1611,13 @@ static size_t audio_batch(const int16_t *d, size_t n) {
 
 /* Consumer side of the audio queue.  Only this thread touches the ALSA device
  * and the resampler state; the libretro callbacks just enqueue samples. */
+static void pin_current_thread(int cpu);
+
 static void *audio_thread_fn(void *arg) {
     (void)arg;
     (void)pthread_setname_np(pthread_self(), "neroli-audio");
+    if (getenv("NEROLI_PIN_THREADS") && getenv("NEROLI_PIN_THREADS")[0] == '1')
+        pin_current_thread(3);
     struct sched_param sp;
     memset(&sp, 0, sizeof sp);
     sp.sched_priority = 10;
@@ -2989,6 +3185,7 @@ static int quick_menu(void) {
     qm_game_title();
     qm_t0 = g_app_start ? g_app_start : now_ms();
     fprintf(stderr, "QUICK: open\n");
+    pause_game_presents();
     kms_wait_flips();
     int qm_dumped = -1, cur = 0;
 #define QM_DUMP_PAGES() do { \
@@ -3129,6 +3326,7 @@ done:
     pick_w = old_w;
     pick_h = old_h;
     pick_fb = old_fb;
+    if (!g_quit) resume_game_presents();
     return 1;
 }
 
@@ -3503,8 +3701,20 @@ static void segv_handler(int sig) {
     _exit(139);
 }
 
+/* NEROLI_PIN_THREADS=1: the emulation/front-end thread on core 0, the audio
+ * interrupt source on core 3.  The GPU decoder is pinned to core 1 by the core. */
+static void pin_current_thread(int cpu)
+{
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    CPU_SET(cpu, &set);
+    (void)sched_setaffinity(0, sizeof(set), &set);
+}
+
 int main(int argc, char **argv) {
     g_app_start = now_ms();
+    if (getenv("NEROLI_PIN_THREADS") && getenv("NEROLI_PIN_THREADS")[0] == '1')
+        pin_current_thread(0);
     signal(SIGSEGV, segv_handler);
     signal(SIGTERM, quit_handler);
     signal(SIGINT, quit_handler);
@@ -3579,6 +3789,17 @@ int main(int argc, char **argv) {
     retro_set_input_poll(input_poll_cb);
     retro_set_input_state(input_state_cb);
     retro_init();
+    if (getenv("NEROLI_HITCHES") && atoi(getenv("NEROLI_HITCHES"))) {
+        void (*set_hitches)(bool) =
+            (void (*)(bool))dlsym(core, "_ZN6Common7Hitches17SetOverlayEnabledEb");
+        if (set_hitches) {
+            set_hitches(true);
+            g_hitch_summary = (const char *(*)(void))dlsym(core, "neroli_hitch_summary");
+            fprintf(stderr, "TRACE hitches enabled%s\n", g_hitch_summary ? "" : " (no summary)");
+        } else {
+            fprintf(stderr, "TRACE hitches: SetOverlayEnabled not found\n");
+        }
+    }
     struct retro_system_info si = {0};
     retro_get_system_info(&si);
     fprintf(stderr, "core: %s %s need_fullpath=%d\n", si.library_name, si.library_version, si.need_fullpath);
@@ -3590,6 +3811,16 @@ int main(int argc, char **argv) {
         g_hw.context_reset();
     }
     if (getenv("VK_KMS")) kms_init();
+    const char* autoload = getenv("NEROLI_LOAD_STATE");
+    if (autoload) {
+        char msg[128];
+        const int slot = atoi(autoload);
+        if (load_slot(slot, msg, sizeof msg)) {
+            fprintf(stderr, "AUTOLOAD: loaded slot %d: %s\n", slot + 1, msg);
+        } else {
+            fprintf(stderr, "AUTOLOAD: failed slot %d: %s\n", slot + 1, msg);
+        }
+    }
     input_init();
     struct retro_system_av_info av = {0};
     retro_get_system_av_info(&av);
@@ -3600,6 +3831,8 @@ int main(int argc, char **argv) {
     fprintf(stderr, "av: %ux%u fps=%.3f rate=%.0f\n", av.geometry.base_width, av.geometry.base_height,
             av.timing.fps, av.timing.sample_rate);
     double t0 = now_ms();
+    double trace_last_end = t0;
+    trace_init();
     double core_ms = 0.0;
     /* No VKTEST_FRAMES: the app runs until the Menu button, Select+Start or a
      * signal; the test programs set it. */
@@ -3611,12 +3844,34 @@ int main(int argc, char **argv) {
     for (int i = 0; total_frames < 0 || i < total_frames; i++) {
         if (g_quit) break;
         const double run_start = now_ms();
+        const double gap = run_start - trace_last_end;
+        const double kms0 = g_kms_ms, wait0 = g_kms_wait_ms, blit0 = g_kms_blit_ms;
+        const double tc0 = g_trace ? thread_cpu_ms() : 0.0;
         retro_run();
+        const double run_end = now_ms();
+        const double tcpu = g_trace ? thread_cpu_ms() - tc0 : 0.0;
+        if (g_hitch_summary && g_frames > 0 && g_frames % 64 == 0) {
+            const char *summary = g_hitch_summary();
+            if (summary && *summary) fprintf(stderr, "HITCHSUM frames=%d\n%s\n", g_frames, summary);
+        }
+        if (g_trace && i > 0 && g_frames >= g_trace_from) {
+            const double present = g_kms_ms - kms0;
+            const double core_total = run_end - run_start;
+            const double interval = run_end - trace_last_end;
+            trace_add(interval, core_total, present, g_kms_wait_ms - wait0,
+                      g_kms_blit_ms - blit0, core_total - present, tcpu, gap);
+            if (interval > 20.0 && g_t_n < 80)
+                fprintf(stderr, "TRACE SLOW frame=%d interval=%.3f core=%.3f present=%.3f "
+                        "wait=%.3f blit=%.3f cpu_wall=%.3f cpu_thr=%.3f gap=%.3f\n",
+                        g_frames, interval, core_total, present, g_kms_wait_ms - wait0,
+                        g_kms_blit_ms - blit0, core_total - present, tcpu, gap);
+        }
+        trace_last_end = run_end;
         if (g_open_settings) {
             g_open_settings = 0;
             if (kms_inited && kms_front >= 0) quick_menu();
         }
-        core_ms += now_ms() - run_start;
+        core_ms += run_end - run_start;
         clock_gettime(CLOCK_MONOTONIC, &now);
         double ft = (now.tv_sec - last.tv_sec) + (now.tv_nsec - last.tv_nsec) / 1e9;
         last = now;
@@ -3624,6 +3879,7 @@ int main(int argc, char **argv) {
         if (ft > 0.033) over33++;
         if (ft > 0.050) over50++;
     }
+    pause_game_presents();
     const double dt = (now_ms() - t0) / 1000.0;
     fprintf(stderr, "frames=%d wall=%.2fs avg=%.1ffps max_frame=%.1fms over33=%d over50=%d "
             "core=%.1fms present=%.1fms\n",
@@ -3635,6 +3891,7 @@ int main(int argc, char **argv) {
             g_frames ? g_kms_blit_ms / g_frames : 0.0,
             g_frames ? (g_kms_ms - g_kms_wait_ms - g_kms_blit_ms) / g_frames : 0.0);
     fprintf(stderr, "KMS: busy=%d timeout=%d\n", kms_busy_count, kms_timeout_count);
+    trace_finish();
     audio_shutdown();
     if (audio_pcm) {
         snd_pcm_drain(audio_pcm);

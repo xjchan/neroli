@@ -1,0 +1,46 @@
+--- a/src/video_core/rasterizer_cache/rasterizer_cache.h
++++ b/src/video_core/rasterizer_cache/rasterizer_cache.h
+@@ -5,6 +5,7 @@
+ #pragma once
+ 
+ #include <bit>
++#include <chrono>
+ #include <cstdlib>
+ #include <type_traits>
+ #include <boost/container/small_vector.hpp>
+@@ -2178,6 +2179,7 @@
+                      surface.is_tiled, surface.stride, surface.levels, surface.width,
+                      surface.height, surface.addr);
+ 
++    const auto audit_start = std::chrono::steady_clock::now();
+     const auto staging = runtime.FindStaging(
+         flush_info.width * flush_info.height * surface.GetInternalBytesPerPixel(), false);
+ 
+@@ -2188,6 +2190,7 @@
+         .texture_level = surface.LevelOf(flush_start),
+     };
+     surface.Download(download, staging);
++    const auto audit_download = std::chrono::steady_clock::now();
+ 
+     MemoryRef dest_ptr = memory.GetPhysicalRef(flush_start);
+     if (!dest_ptr) [[unlikely]] {
+@@ -2197,6 +2200,19 @@
+     const auto download_dest = dest_ptr.GetWriteBytes(flush_end - flush_start);
+     EncodeTexture(flush_info, flush_start, flush_end, staging.mapped, download_dest,
+                   runtime.NeedsConversion(surface));
++    if (std::getenv("NEROLI_READBACK_LOG")) {
++        const auto audit_end = std::chrono::steady_clock::now();
++        const auto ms = [](auto a, auto b) {
++            return std::chrono::duration<double, std::milli>(b - a).count();
++        };
++        LOG_INFO(HW_GPU,
++                 "Readback {} {}x{} scale {} type {} @{:08X} interval {:08X}-{:08X} "
++                 "staging {} bytes: wait {:.2f} ms, encode {:.2f} ms",
++                 PixelFormatAsString(surface.pixel_format), flush_info.width, flush_info.height,
++                 surface.res_scale, static_cast<u32>(surface.type), flush_info.addr, flush_start,
++                 flush_end, staging.size, ms(audit_start, audit_download),
++                 ms(audit_download, audit_end));
++    }
+ }
+ 
+ template <class T>

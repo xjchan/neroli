@@ -1,0 +1,28 @@
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -54,6 +54,7 @@
+     double surfaces_ms{};
+     double textures_ms{};
+     double uniforms_ms{};
++    u64 vertex_bytes{};
+ };
+ DrawAudit g_draw_audit;
+ std::chrono::steady_clock::time_point g_draw_audit_last;
+@@ -88,7 +89,8 @@
+              "Draw setup audit 10s: sync {:.3f} ms, surfaces {:.3f}, textures {:.3f}, "
+              "uniforms {:.3f} ms, vertex bytes {:.0f} a draw",
+              g_draw_audit.sync_ms / n, g_draw_audit.surfaces_ms / n,
+-             g_draw_audit.textures_ms / n, g_draw_audit.uniforms_ms / n);
++             g_draw_audit.textures_ms / n, g_draw_audit.uniforms_ms / n,
++             static_cast<double>(g_draw_audit.vertex_bytes) / n);
+     g_draw_audit = DrawAudit{};
+     g_draw_audit_last = now;
+ }
+@@ -780,6 +782,7 @@
+         }
+     }
+ 
++    if (g_draw_audit_on) g_draw_audit.vertex_bytes += vertex_info.vs_input_size;
+     const DrawParams params = {
+         .vertex_count = regs.pipeline.num_vertices,
+         .vertex_offset = -static_cast<s32>(vertex_info.vs_input_index_min),
