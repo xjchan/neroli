@@ -10,13 +10,15 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(cat "$ROOT/app/runtime/VERSION")
 NAME=${NAME:-neroli}
-CORE=$ROOT/output/vulkan-feasibility/peel-build/core-src
+CORE=$ROOT/third_party/azahar
 MALI_SRC=${MALI_SRC:-$ROOT/.work/mali-kbase/src/mali_kbase}
 MALI_REV=39da994bb6fc8819e5e8c1873907dd21d17e53c1
 STAGE=$ROOT/dist/source-$VERSION
 TAR=$ROOT/dist/$NAME-$VERSION-source.tar.gz
 
-[ -d "$CORE" ] || { echo "core source missing: $CORE" >&2; exit 1; }
+[ -f "$CORE/CMakeLists.txt" ] || {
+    echo "core source missing or submodule not initialized: $CORE" >&2; exit 1; }
+CORE_REV=$(git -C "$CORE" rev-parse HEAD 2>/dev/null || echo unknown)
 [ -d "$MALI_SRC/.git" ] || { echo "Mali kernel driver source missing: $MALI_SRC" >&2; exit 1; }
 [ "$(git -C "$MALI_SRC" rev-parse HEAD)" = "$MALI_REV" ] || {
     echo "Mali kernel driver source is not Rocknix $MALI_REV: $MALI_SRC" >&2; exit 1; }
@@ -46,7 +48,10 @@ done
 cp -R "$ROOT/output/vulkan-feasibility/libretro" "$STAGE/frontend/"
 
 cp -R "$ROOT/app" "$ROOT/assets" "$ROOT/scripts" "$ROOT/patches" "$ROOT/docs" "$ROOT/store" \
-      "$ROOT/LICENSES" "$ROOT/third_party" "$STAGE/"
+      "$ROOT/LICENSES" "$STAGE/"
+# The core is already packaged as core/; only the Mali hook belongs here.
+mkdir -p "$STAGE/third_party"
+cp -R "$ROOT/third_party/mali-hook" "$STAGE/third_party/"
 find "$STAGE" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE" -type f -name '*.pyc' -delete
 cp "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$ROOT/WORKSPACE.md" \
@@ -57,8 +62,10 @@ cat > "$STAGE/README-SOURCE.md" <<EOF
 
 Corresponding source for \`$NAME-$VERSION-bananaos-aarch64.tar.gz\`.
 
-- \`core/\` - Azahar core source (upstream 249b6c58..., with the patches in
-  \`patches/\` already applied).
+- \`core/\` - Neroli's Azahar core fork (branch \`neroli/rt10\`, commit
+  \`$CORE_REV\`), the source of \`neroli_vk.so\`.  Its submodule sources are
+  included in the tree.  \`patches/\` documents some of the core changes, but
+  \`core/\` itself is the authoritative source.
 - \`frontend/\` - \`vk_kms.c\` and the other frontend sources and glyph tables.
 - \`mali-kbase/\` - Rocknix mali_kbase kernel-driver source at commit
   \`39da994bb6fc8819e5e8c1873907dd21d17e53c1\`.  Its Rocknix RK3566 and local

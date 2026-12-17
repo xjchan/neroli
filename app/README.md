@@ -13,8 +13,9 @@ What the app installs as `/data/banana/neroli/runtime/<version>/`:
 - `run.py` also handles a `.cia` argument by installing it into the emulated
   NAND; the picker offers the same for a picked `.cia`.
 
-Binaries are not committed: `neroli_vk.so` is built from the Azahar core source
-and the `neroli` frontend from this repository (`output/vulkan-feasibility/vk_kms.c`).
+Binaries are not committed: `neroli_vk.so` is built from the Azahar fork in the
+`third_party/azahar` submodule, and the `neroli` frontend is built from
+`output/vulkan-feasibility/vk_kms.c` in this repository.
 The package runtime carries `mali_kbase.ko` (self-built from the Rocknix
 source) and the ARM Mali userspace driver in `lib/`; the latter is
 proprietary and redistributed under ARM's EULA.

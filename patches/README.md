@@ -1,4 +1,10 @@
-# Core changes for libmali
+# Core changes
+
+The complete core source is the `neroli/rt10` branch of the `azahar-neroli` fork
+(a submodule at `third_party/azahar`); its commits are the authoritative record.
+The numbered files here document individual changes and are not the complete
+diff — the fork contains further changes (including OpenGL renderer and
+libretro frontend work) that have no patch file here.
 
 The test core adds two ARM-specific blacklists in
 `src/video_core/renderer_vulkan/vk_instance.cpp`:

@@ -220,10 +220,12 @@ run.py
 ## 构建
 
 发布用二进制不在仓库中。完整构建使用 `output/vulkan-feasibility/` 下的 aarch64
-工具链、Azahar 源码、libretro 头文件和宿主工具；构建 Mali 内核模块需要
-`.work/mali-kbase/` 下的 Linux 与 Rocknix `mali_kbase` 源码树；随包的用户态驱动
-来自 `output/vendor-gpu/mali/lib/`。这些大体积输入不被 Git 跟踪；见
-[WORKSPACE.md](WORKSPACE.md) 和 [docs/mali-kbase.md](docs/mali-kbase.md)。
+工具链、libretro 头文件和宿主工具，以及 `third_party/azahar` 子模块中的 Azahar
+核心 fork；构建 Mali 内核模块需要 `.work/mali-kbase/` 下的 Linux 与 Rocknix
+`mali_kbase` 源码树；随包的用户态驱动来自 `output/vendor-gpu/mali/lib/`。这些
+大体积输入不被 Git 跟踪；见 [WORKSPACE.md](WORKSPACE.md) 和
+[docs/mali-kbase.md](docs/mali-kbase.md)。构建前先初始化核心子模块：
+`git submodule update --init --recursive`。
 
 ```sh
 sh scripts/build-native.sh          # build/vk_kms 和测试程序

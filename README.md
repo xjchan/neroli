@@ -255,12 +255,14 @@ and [patches/README.md](patches/README.md) for the details and measurements.
 ## Build
 
 The release binaries are not committed. A full build uses the vendored aarch64
-toolchain, Azahar source, libretro headers and host tools under
-`output/vulkan-feasibility/`; the Mali kernel module build needs the Linux and
-Rocknix `mali_kbase` source trees under `.work/mali-kbase/`; the bundled
-userspace driver comes from `output/vendor-gpu/mali/lib/`. Those large inputs
-are not tracked by Git; see [WORKSPACE.md](WORKSPACE.md) and
-[docs/mali-kbase.md](docs/mali-kbase.md).
+toolchain, libretro headers and host tools under `output/vulkan-feasibility/`
+and the Azahar core fork in the `third_party/azahar` submodule; the Mali kernel
+module build needs the Linux and Rocknix `mali_kbase` source trees under
+`.work/mali-kbase/`; the bundled userspace driver comes from
+`output/vendor-gpu/mali/lib/`. Those large inputs are not tracked by Git; see
+[WORKSPACE.md](WORKSPACE.md) and [docs/mali-kbase.md](docs/mali-kbase.md).
+Initialize the core submodule first with
+`git submodule update --init --recursive`.
 
 ```sh
 sh scripts/build-native.sh          # build/vk_kms and the test programs
