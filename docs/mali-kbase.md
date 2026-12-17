@@ -1,8 +1,11 @@
 # Mali kernel module (mali_kbase) self-build
 
 Neroli's frontend needs the Mali kernel driver (`mali_kbase.ko`) and ARM's
-userspace Vulkan driver (`libMaliVulkan.so.1`).  EasyCast 0.3.1 ships both;
-its third-party notice names the matching kernel source:
+userspace Vulkan driver (`libMaliVulkan.so.1`).  The package carries both: this
+tree builds the kernel module, and the userspace driver set validated for it
+(the ROCKNIX libmali binaries also shipped in EasyCast 0.3.1) is bundled under
+`runtime/<version>/lib/`.  EasyCast's third-party notice names the matching
+kernel source:
 
 - Rocknix `mali_kbase` at commit
   [`39da994bb6fc8819e5e8c1873907dd21d17e53c1`](https://github.com/rocknix/mali_kbase/tree/39da994bb6fc8819e5e8c1873907dd21d17e53c1),
@@ -43,7 +46,7 @@ The module build does not need a complete kernel build.  The prepared tree
 does not have a full `Module.symvers`, so modpost reports missing-symbol
 warnings.  The resulting module's undefined kernel symbols are resolved by the
 running 7.2.7-banana kernel at load time.  The optional `REFERENCE` check
-compares that symbol set with EasyCast's working module.
+compares that symbol set with a working reference module.
 
 ## Build
 
@@ -52,8 +55,8 @@ compares that symbol set with EasyCast's working module.
 sh scripts/build-mali-kbase.sh
 
 # optional upstream runtime-PM build; it fails probe on this device
-# (REFERENCE is the local EasyCast package, which is ignored by Git)
-REFERENCE="$(pwd)/output/vendor-gpu/easycast/runtime/0.3.1/mali_kbase.ko" \
+# (REFERENCE is an optional working module; pass its path)
+REFERENCE="/path/to/reference/mali_kbase.ko" \
   RUNTIME_PM=1 sh scripts/build-mali-kbase.sh
 ```
 
@@ -69,7 +72,7 @@ The script:
    `CONFIG_MALI_MIDGARD=m CONFIG_MALI_PLATFORM_NAME=devicetree
    CONFIG_MALI_REAL_HW=y` with `KDIR` pointing at the prepared build tree;
 5. verifies `version` and `vermagic`, optionally compares undefined symbols
-   with the EasyCast module (runtime-PM-on build only), and writes the artifact
+   with the reference module (runtime-PM-on build only), and writes the artifact
    and its `.sha256`.
 
 Outputs:
@@ -132,12 +135,13 @@ performance measurement.  Local validation evidence (ignored by Git) is under
   [frontend log](artifacts/mali-kbase/validation/frontend-integration-installed.log),
   [installed hashes](artifacts/mali-kbase/validation/installed-hashes.txt)).
 
-The installed runtime now has `mali_kbase.ko` `603b3cb6...`, `run.py`
-`534d7e1e...`, `neroli_vk.so` `57c8b370...` and frontend `cd00e694...`.
-EasyCast 0.3.1's userspace libmali is still borrowed; only the kernel module is
-self-built.  Runtime PM is disabled in the validated module because the
-upstream runtime-PM build fails probe on this device; the GPU is powered while
-this module is loaded.  The menu continues to use Panfrost.
+The runtime at the time of this validation had `mali_kbase.ko` `603b3cb6...`,
+`run.py` `534d7e1e...`, `neroli_vk.so` `57c8b370...` and frontend `cd00e694...`.
+The package now also bundles the same validated userspace libmali set in
+`runtime/<version>/lib/`, so the installed app no longer borrows it from
+EasyCast.  Runtime PM is disabled in the validated module because the upstream
+runtime-PM build fails probe on this device; the GPU is powered while this
+module is loaded.  The menu continues to use Panfrost.
 
 ## App integration
 
@@ -145,19 +149,27 @@ The runtime and package now keep the kernel module separate from the userspace
 driver:
 
 - `scripts/make-package.sh` requires the runtime-PM-off artifact from
-  `artifacts/mali-kbase/` (override with `MALI_KBASE=...`) and puts it into
-  `runtime/<version>/mali_kbase.ko`.
-- `app/runtime/run.py` has a separate `find_module()`: it prefers a module in
-  `NEROLI_DRIVER`, the app runtime directory, the app root, and finally the
-  module in the userspace driver directory.  `find_driver()` still locates
-  `lib/mali.json`; libmali is borrowed from EasyCast unless it is bundled.
-- `app/runtime/neroli_update.py` validates the packaged runtime module and
-  records it in the install result; it still requires a userspace `libmali`.
-- The source package includes the Rocknix `mali_kbase` source at `mali-kbase/`
-  and the patches/configs under `patches/mali-kbase/`.
+  `artifacts/mali-kbase/` (override with `MALI_KBASE=...`), puts it into
+  `runtime/<version>/mali_kbase.ko`, and copies the userspace driver from
+  `output/vendor-gpu/mali/lib` (override with `MALI_LIB=...`) into
+  `runtime/<version>/lib/`.
+- `app/runtime/run.py` has `find_driver()` and `find_module()`: both search
+  `NEROLI_DRIVER` first, then the app runtime and app root.  There is no
+  EasyCast search path.
+- `app/runtime/neroli_update.py` requires the runtime's module and all bundled
+  userspace libraries, validates the module and records the driver path in the
+  install result.
+- The source package includes the Rocknix `mali_kbase` source at `mali-kbase/`,
+  the patches/configs under `patches/mali-kbase/`, and the GPL source of the
+  bundled `libmali-hook.so.1` under `third_party/mali-hook/`.
 
 ## Licensing
 
 - `mali_kbase`: GPL-2.0; built from the Rocknix source above.
-- `libmali` / `libMaliVulkan.so.1`: ARM proprietary, Mali EULA; still borrowed
-  from EasyCast 0.3.1.  See `issues/0004-store-release.md`.
+- `libmali` / `libMaliVulkan.so.1` and the small EGL/GBM/GLES wrappers: ARM
+  proprietary, Mali EULA; bundled in the package under that licence.  Keep
+  `LICENSES/proprietary/Mali-EULA.txt` and the notices with every copy.
+- `libmali-hook.so.1`: Rockchip GPL-2.0-or-later; source in
+  `third_party/mali-hook/`.  The validated binary set came from ROCKNIX libmali
+  as shipped in EasyCast 0.3.1; its package notice is
+  `LICENSES/proprietary/EasyCast-THIRD-PARTY.txt`.

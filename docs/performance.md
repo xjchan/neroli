@@ -491,3 +491,43 @@ still gives no p95 gain, and PGO plus a 30-minute LTO stress are not done.
 On 2026-12-17 the runtime core was switched back to the non-LTO `57c8b370` at the
 user's request; the LTO build default and `dist/neroli-0.1.0-bananaos-aarch64.tar.gz`
 remain as described above.
+
+## azahar-rf CPU port (branch `azahar-rf-cpu-port`, 2026-12-17/18)
+
+Patches `0019-rf-dynarmic-loop-branch.patch` (the two Dynarmic commits from
+`rfandango/azahar-rf` `2ac1ae82`) and `0020-rf-instruction-ticks-left.patch`
+(from `414db592`) were built into a non-LTO candidate
+(`244df8cd2b1111b6c1616963015ca5ff5cb6dd6359424be435892e9b1287cb32`) and compared
+with the installed non-LTO baseline `57c8b370` in the same device session.
+The self-switch part of `414db592` is already in this core; the memory fast
+path from that commit targets a different `MemorySystem` layout and was not
+ported.
+
+MK7 2x/1x, texture None, GPU decoder on, `PAD_MODE=starta`, 3000 frames,
+trace window 2400–3000, three runs each:
+
+| core | p50 ms | p95 ms | p99 ms | main-thread CPU p95 | GpuDecoder CPU |
+|---|---|---:|---:|---:|---:|
+| baseline `57c8b370` | 16.671–16.726 | 18.129–19.297 | 29.538–30.382 | 12.459–12.808 | 47.3–48.7 % |
+| `0019` + `0020` | 16.661–16.683 | 18.268–19.214 | 29.829–30.012 | 12.114–12.585 | 47.2–47.8 % |
+
+Averages: interval p95 18.71 against 18.66 ms, main-thread CPU p95 12.66
+against 12.34 ms (about 2.5% lower), GpuDecoder CPU and GPU work unchanged.
+The candidate was the second set of runs and ran 2–3 °C hotter, so the small
+CPU difference is at the edge of noise.  Both sets completed all 3000-frame
+runs and a 1800-frame Layton smoke run exited 0.
+
+The port is therefore correctness-tested but this A/B does not show a
+frame-time gain in MK7 at 2x/1x.  The RF release's 15–21% emulation-thread
+figure was not reproduced by this partial port; a full comparison would need
+the memory/hand-over work (which does not map to the current core without a
+rebase) and CPU-bound scenes/titles.  `0020` has no effect at the default
+100% CPU clock.  The new core `244df8cd` is now the baseline for subsequent
+A/Bs and is installed on the handheld (2026-12-18); the previous non-LTO
+baseline `57c8b370` remains in
+`/data/banana/neroli/userdata/backup/neroli_vk.57c8-nolto.so` for restoring.
+The default LTO release package has not been rebuilt with the new core.
+
+The absolute p95 values here are from the benchmark harness's 2400–3000 trace
+window and are higher than the real-app p95 quoted in the earlier section; the
+two sides of this A/B use the same harness.

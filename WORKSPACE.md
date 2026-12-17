@@ -29,8 +29,13 @@ Local-only inputs (ignored, not committed):
 
 - `research/panvk-bifrost` — the earlier driver investigation, logs and issues;
 - `openspec/` — local planning notes;
-- `output/vendor-gpu/easycast` — extracted EasyCast 0.3.1 driver package used
-  for the Mali kbase/libmali validation;
+- `output/vendor-gpu/mali/lib` — the ARM Mali userspace driver set (Mali EULA)
+  that `scripts/make-package.sh` bundles in `runtime/<version>/lib/`.  The
+  validated set is the ROCKNIX libmali 20261101/RK3566 g29p1 binaries shipped
+  in EasyCast 0.3.1; `MALI_LIB` can point at another directory;
+- `output/vendor-gpu/easycast` — the older extracted EasyCast package, kept for
+  reference and validation history; the build and installed app no longer use
+  it;
 
 The build cache was intentionally left out: its CMake/Ninja files contain
 absolute paths from the old workspace.  The core can be configured again from

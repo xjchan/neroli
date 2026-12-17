@@ -3,11 +3,14 @@
 #
 #   scripts/reinstall-after-bananaos.sh [--restore DIR] [--test]
 #
-# It waits for the handheld, makes sure a Mali driver is on the card (EasyCast's
-# 0.3.1 runtime from output/vendor-gpu/easycast, copied to
-# /data/vendor-gpu/easycast when neither that nor an installed EasyCast is
-# there), checks the module's vermagic against the new kernel, builds and
-# installs the package, and restores a backed-up userdata/{config,save,system}.
+# It waits for the handheld, checks that the package's self-built Mali kernel
+# module matches the new kernel, builds the package (which now carries both the
+# kernel module and the Mali userspace driver), installs it, and restores a
+# backed-up userdata/{config,save,system}.
+#
+# If BananaOS changed the kernel, build a matching module first with
+# scripts/build-mali-kbase.sh; the package's ARM userspace libmali is bundled
+# and does not come from EasyCast.
 #
 # --restore DIR   a directory with neroli-userdata.tar.gz (e.g.
 #                 artifacts/backup-20261209); the saves and settings go back
@@ -15,13 +18,13 @@
 # --test          run scripts/test-launcher.sh afterwards (a game must be on the
 #                 card; GAME= names it)
 #
-# Env: DEVICE (root@192.168.1.121), KEY, DRIVER (the EasyCast runtime),
-#      GAME (for --test).
+# Env: DEVICE (root@192.168.1.121), KEY, MALI_KBASE (the self-built module),
+#      MALI_LIB (the Mali userspace driver input), GAME (for --test).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 DEVICE=${DEVICE:-root@192.168.1.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
-DRIVER=${DRIVER:-$ROOT/output/vendor-gpu/easycast/runtime/0.3.1}
+MALI_KBASE=${MALI_KBASE:-$ROOT/artifacts/mali-kbase/mali_kbase.r54p2-02eac0.7.2.7-banana.no-runtime-pm.ko}
 RESTORE=
 TEST=
 while [ $# -gt 0 ]; do
@@ -44,30 +47,25 @@ KERNEL=$($SSH "$DEVICE" 'uname -r')
 VERSION=$($SSH "$DEVICE" 'cat /etc/banana/version 2>/dev/null || true')
 echo "online: BananaOS $VERSION, kernel $KERNEL"
 
-if $SSH "$DEVICE" 'test -f /data/banana/easycast/current'; then
-    echo "using the installed EasyCast's driver"
-elif $SSH "$DEVICE" 'test -f /data/vendor-gpu/easycast/mali_kbase.ko'; then
-    echo "using /data/vendor-gpu/easycast"
-else
-    echo "copying EasyCast 0.3.1's driver to /data/vendor-gpu/easycast"
-    $SSH "$DEVICE" 'mkdir -p /data/vendor-gpu/easycast'
-    tar -C "$DRIVER" -cf - mali_kbase.ko lib | $SSH "$DEVICE" 'tar -xf - -C /data/vendor-gpu/easycast'
-fi
-
-BUILT_FOR=$(python3 - "$DRIVER/mali_kbase.ko" <<'PY'
+[ -f "$MALI_KBASE" ] || {
+    echo "self-built Mali kernel module missing: $MALI_KBASE" >&2
+    echo "build it with scripts/build-mali-kbase.sh first" >&2
+    exit 1
+}
+BUILT_FOR=$(python3 - "$MALI_KBASE" <<'MOD'
 import re, sys
 data = open(sys.argv[1], 'rb').read()
 match = re.search(rb'\bvermagic=([^\0]+)', data)
 print(match[1].decode().split()[0] if match else '?')
-PY
+MOD
 )
-if [ "$BUILT_FOR" != "$KERNEL" ] && ! $SSH "$DEVICE" 'test -f /data/banana/easycast/current'; then
-    echo "the bundled Mali module is for $BUILT_FOR, this kernel is $KERNEL" >&2
-    echo "the app will refuse to start; an EasyCast release for this kernel is needed" >&2
+if [ "$BUILT_FOR" != "$KERNEL" ]; then
+    echo "the packaged Mali module is for $BUILT_FOR, this kernel is $KERNEL" >&2
+    echo "build a matching module with scripts/build-mali-kbase.sh, then rerun" >&2
     exit 1
 fi
 
-sh "$ROOT/scripts/make-package.sh"
+MALI_KBASE="$MALI_KBASE" sh "$ROOT/scripts/make-package.sh"
 DEVICE=$DEVICE KEY=$KEY sh "$ROOT/scripts/install-dev.sh"
 
 if [ -n "$RESTORE" ]; then

@@ -20,16 +20,20 @@ is kept in `<dest>/previous`.
 
 ## Mali EULA
 
-The `mali_kbase` kernel module is now self-built from the Rocknix GPL source and
-is carried in the package runtime; its source is in the source archive (see
-`docs/mali-kbase.md`).  ARM's userspace `libmali` is still under the Mali EULA
-and is not carried by default: the installer looks for an installed EasyCast and
-borrows it.  Before a release that carries the userspace driver:
+The `mali_kbase` kernel module is self-built from the Rocknix GPL source and is
+carried in the package runtime; its source is in the source archive (see
+`docs/mali-kbase.md`).  ARM's userspace `libmali` is still proprietary under the
+Mali EULA, but it is now bundled in the package runtime under that licence, so
+the app no longer depends on an installed EasyCast.  The package includes
+`LICENSES/proprietary/Mali-EULA.txt` and the related notices; the GPL source for
+the bundled `libmali-hook.so.1` is in the source archive under
+`third_party/mali-hook/`.
 
-1. Confirm that the Mali EULA allows redistributing the userspace ICD with a
-   third-party app package.
+Before a public release:
+
+1. Keep the Mali EULA and notices with every copy of the package; do not
+   redistribute the userspace driver without them.
 2. Keep the userspace blob paired with a kernel module built for the running
    BananaOS kernel; `compat.py` refuses a module with the wrong vermagic.
-
-Until then the app depends on EasyCast being installed for userspace libmali,
-and the installer says so when it cannot find it.
+3. Include the source archive, which carries the hook source and the kernel
+   module source.

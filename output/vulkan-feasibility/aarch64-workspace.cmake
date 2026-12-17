@@ -1,6 +1,6 @@
 set(CMAKE_SYSTEM_NAME Linux)
 set(CMAKE_SYSTEM_PROCESSOR aarch64)
-set(ROOT /home/jack/Workspace/azahar-vulkan-app/output/vulkan-feasibility)
+set(ROOT ${CMAKE_CURRENT_LIST_DIR})
 set(CMAKE_C_COMPILER ${ROOT}/toolchain/bin/aarch64-buildroot-linux-gnu-gcc)
 set(CMAKE_CXX_COMPILER ${ROOT}/toolchain/bin/aarch64-buildroot-linux-gnu-g++)
 set(CMAKE_SYSROOT ${ROOT}/toolchain/aarch64-buildroot-linux-gnu/sysroot)

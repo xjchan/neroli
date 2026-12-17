@@ -1,10 +1,18 @@
 # Validation
 
+The app now carries both Mali drivers in `runtime/<version>/`: the self-built
+kernel module and the ROCKNIX libmali userspace set (the same binaries EasyCast
+0.3.1 shipped).  The paths below record the original validation setup, where
+the userspace driver was extracted from EasyCast at `/data/vendor-gpu/easycast`;
+no EasyCast installation is needed by the current package.
+
 ## Environment
 
 - Anbernic RG DS, BananaOS 0.6.0.1 (`/etc/banana/version`
   `0.6.0.1-peeled.v8.1`), kernel `7.2.7-banana`, aarch64.
-- EasyCast 0.3.1 driver (extracted at `/data/vendor-gpu/easycast`):
+- Mali driver set (ROCKNIX libmali 20261101/RK3566 g29p1, originally extracted
+  from EasyCast 0.3.1 at `/data/vendor-gpu/easycast`; now bundled in the
+  package runtime):
   - `mali_kbase.ko` (vermagic `7.2.7-banana SMP preempt mod_unload aarch64`)
   - `lib/libMaliVulkan.so.1`, `lib/libvulkan.so.1`, `lib/mali.json`
   - `libmali.so.1` (the ICD stub loads it).
@@ -16,7 +24,7 @@ After stopping the menu and any Peel game:
 
 ```sh
 rmmod panfrost
-insmod /data/vendor-gpu/easycast/mali_kbase.ko
+insmod /data/banana/neroli/runtime/<version>/mali_kbase.ko
 ```
 
 dmesg:
@@ -151,15 +159,35 @@ and exit status 0.  Three repeated probes (`artifacts/teardown-probe-*.txt`)
 and every KMS run confirm it.  The old hang was not reproduced; see
 `issues/0001-teardown-hang.md`.
 
+## Bundled userspace driver (2026-12-17)
+
+The rebuilt package installed on BananaOS 0.7.0 with the self-built kernel
+module and the userspace Mali driver inside `runtime/0.1.0/`.  A 10-frame Mario
+Kart 7 run logged:
+
+```text
+CV-102 driver /data/banana/neroli/runtime/0.1.0
+CV-102 module /data/banana/neroli/runtime/0.1.0/mali_kbase.ko
+CV-202 mali_kbase loaded from /data/banana/neroli/runtime/0.1.0/mali_kbase.ko
+Vulkan: Mali-G52 api 1.3.303
+VK_DRIVER: Mali-G52 29.1.0
+frames=10 ...
+CV-301 frontend exit status=0
+CV-210 Panfrost restored
+```
+
+The app runtime no longer refers to an EasyCast directory; the same run kept
+the menu and Panfrost working after exit.
+
 ## Package
 
 `sh scripts/make-package.sh` builds
-`dist/neroli-0.1.0-bananaos-aarch64.tar.gz` (18 MB, no Mali blobs).  On the
-handheld:
+`dist/neroli-0.1.0-bananaos-aarch64.tar.gz`, now including the self-built
+kernel module and the userspace Mali blobs.  On the handheld:
 
 ```text
 python3 .../neroli_update.py --setup /tmp/neroli-pkg --dest /data/banana/neroli
-{"version": "0.1.0", "driver": "/data/vendor-gpu/easycast",
+{"version": "0.1.0", "driver": "/data/banana/neroli/runtime/0.1.0",
  "compat": {"validation": "tested", ...}, "tile": "/data/store/tiles/neroli", ...}
 ```
 

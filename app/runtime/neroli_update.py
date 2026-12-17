@@ -5,12 +5,12 @@ The Store runs this as the app's own installer when it installs a release:
 
     python3 neroli_update.py --setup <unpacked package> --dest /data/banana/neroli
 
-It also does hand installs from a checkout.  It checks that the Mali kernel
-module (bundled or borrowed from EasyCast) matches the running kernel, copies
-the version's runtime directory into <dest>/runtime/<version>, moves <dest>/current
-to it and writes the tile on the menu's Apps shelf.  On a real install, an old
-/data/banana/azahar/userdata is copied into <dest>/userdata once; existing files
-are never overwritten.
+It also does hand installs from a checkout.  It checks that the bundled Mali
+kernel module matches the running kernel, copies the version's runtime directory
+(including the bundled kernel module and userspace libmali) into
+<dest>/runtime/<version>, moves <dest>/current to it and writes the tile on the
+menu's Apps shelf.  On a real install, an old /data/banana/azahar/userdata is
+copied into <dest>/userdata once; existing files are never overwritten.
 """
 from __future__ import annotations
 
@@ -43,39 +43,13 @@ APP_DEVELOPER = 'Neroli'
 DESC = ('Neroli: Nintendo 3DS games through the Mali Vulkan driver instead of Panfrost: '
         'both screens, touch and sound.  Put games in roms/3ds.')
 TILE_FILES = ('icon.png', 'screen.png')
-
-
-def drivers_in(root: Path) -> list[Path]:
-    """Directories holding a Mali module and ICD: the package itself, then EasyCast."""
-    found = []
-    if (root / 'mali_kbase.ko').is_file() and (root / 'lib/mali.json').is_file():
-        found.append(root)
-    easycast = Path('/data/banana/easycast')
-    try:
-        version = (easycast / 'current').read_text().strip()
-        if (easycast / 'runtime' / version / 'mali_kbase.ko').is_file():
-            found.append(easycast / 'runtime' / version)
-    except OSError:
-        pass
-    if Path('/data/vendor-gpu/easycast/mali_kbase.ko').is_file():
-        found.append(Path('/data/vendor-gpu/easycast'))
-    return found
-
-
-def module_in(runtime: Path, driver: Path | None) -> Path | None:
-    """The kernel module that the installed app will prefer.
-
-    A module packaged in the runtime directory wins over the one in the
-    userspace driver directory; this mirrors run.py's search order.
-    """
-    module = runtime / 'mali_kbase.ko'
-    if module.is_file():
-        return module
-    if driver is not None:
-        module = driver / 'mali_kbase.ko'
-        if module.is_file():
-            return module
-    return None
+RUNTIME_FILES = (
+    'neroli', 'neroli_vk.so', 'run.py', 'compat.py', 'neroli-icons.py',
+    'mali_kbase.ko',
+    'lib/mali.json', 'lib/libvulkan.so.1', 'lib/libMaliVulkan.so.1',
+    'lib/libmali.so.1', 'lib/libmali-hook.so.1', 'lib/libEGL.so.1',
+    'lib/libgbm.so.1', 'lib/libGLESv1_CM.so.1', 'lib/libGLESv2.so.2',
+)
 
 
 def set_system_key(path: Path, system: str, key: str, value: str) -> str:
@@ -357,23 +331,14 @@ def install(source: Path, dest: Path, tiles: Path, version: str | None,
             legacy: Path | None = None) -> dict:
     version = version or package_version(source)
     runtime = source / 'runtime' / version
-    for name in ('neroli', 'neroli_vk.so', 'run.py', 'compat.py', 'neroli-icons.py'):
+    for name in RUNTIME_FILES:
         if not (runtime / name).is_file():
             raise RuntimeError('package is incomplete: runtime/%s/%s is missing' % (version, name))
 
-    drivers = drivers_in(source)
-    driver = drivers[0] if drivers else None
-    module = module_in(runtime, driver)
-    if not skip_driver_check:
-        if driver is None:
-            raise RuntimeError('no Mali userspace driver (lib/mali.json) installed; install EasyCast first')
-        if module is None:
-            raise RuntimeError('no Mali kernel module (mali_kbase.ko) in the package or driver')
+    module = runtime / 'mali_kbase.ko'
     check = None
-    if module is not None:
+    if not skip_driver_check:
         check = compat.check(module)
-        if driver is not None and driver != source:
-            check['borrowed_from'] = str(driver)
 
     legacy_info = migrate_legacy(dest, legacy) if legacy else {'skipped': 'test install'}
     dest.mkdir(parents=True, exist_ok=True)
@@ -396,9 +361,8 @@ def install(source: Path, dest: Path, tiles: Path, version: str | None,
 
     tile_dir = tile(dest, version, target / 'assets', tiles)
     result = {'version': version, 'dest': str(dest), 'runtime': str(target),
-              'driver': str(driver) if driver else None,
-              'module': str(module) if module else None, 'compat': check,
-              'tile': str(tile_dir) if tile_dir else None}
+              'driver': str(target), 'module': str(target / 'mali_kbase.ko'),
+              'compat': check, 'tile': str(tile_dir) if tile_dir else None}
     if enable_shelf:
         result['3ds'] = enable_3ds(dest, systems)
         result['peel'] = migrate_peel(dest, peel)
@@ -413,7 +377,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument('--dest', default=str(DEFAULT_DEST))
     parser.add_argument('--tiles', default=str(DEFAULT_TILES))
     parser.add_argument('--version')
-    parser.add_argument('--skip-driver-check', action='store_true')
+    parser.add_argument('--skip-driver-check', action='store_true',
+                        help='skip the kernel/module compatibility check (tests only)')
     parser.add_argument('--no-3ds', action='store_true',
                         help='do not point the 3DS shelf at this install')
     parser.add_argument('--enable-3ds', action='store_true',

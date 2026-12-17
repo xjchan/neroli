@@ -25,7 +25,7 @@
 #   JOBS          build parallelism (default: number of online CPUs)
 #   RUNTIME_PM    0 (default) disable runtime PM; 1 keep it (the runtime-PM-on
 #                 build fails probe on this 7.2.7-banana/RK3568 device)
-#   REFERENCE     optional EasyCast mali_kbase.ko for an ABI sanity check
+#   REFERENCE     optional working mali_kbase.ko for an ABI sanity check
 #
 # Output:
 #   artifacts/mali-kbase/mali_kbase.r54p2-02eac0.7.2.7-banana.ko
@@ -178,8 +178,8 @@ vermagic=$(printf '%s\n' "$info" | awk '/^vermagic:/{print $2; exit}')
 [ "$vermagic" = "7.2.7-banana" ] ||
     die "unexpected vermagic: $vermagic"
 
-# Optional ABI sanity check: the same undefined kernel symbols as EasyCast's
-# working module.  This does not prove the probe works, but catches a wrong
+# Optional ABI sanity check: the same undefined kernel symbols as a working
+# reference module.  This does not prove the probe works, but catches a wrong
 # config or source tree before a device test.
 if [ "$RUNTIME_PM" = "1" ] && [ -n "${REFERENCE:-}" ] &&
         [ -f "$REFERENCE" ] && command -v readelf >/dev/null 2>&1; then

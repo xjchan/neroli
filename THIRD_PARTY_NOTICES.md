@@ -91,22 +91,29 @@ The OFL text is in `LICENSES/OFL-1.1.txt`.  The generated bitmaps are data
 derived from the fonts; the font names and copyright notices above are kept
 with them.
 
-## Proprietary driver (optional, not part of the open-source code)
+## Mali userspace driver (bundled with the app)
 
-The app normally **borrows** the ARM Mali userspace driver (`libmali` /
-`libMaliVulkan.so.1`) from an installed EasyCast package; it does not
-redistribute it.  The kernel module is the self-built GPL-2.0 module described
-above.  `scripts/make-package.sh --with-driver` can bundle EasyCast 0.3.1's
-userspace driver for testing; it is proprietary:
+The release package carries the ARM Mali userspace driver and its Vulkan ICD
+wrappers in `runtime/<version>/lib/`, together with the self-built GPL-2.0
+kernel module described above.  The app therefore does not require a separate
+EasyCast installation.  The userspace driver is proprietary:
 
-- **ARM Mali userspace driver** — ARM Mali Driver EULA, see
-  `LICENSES/proprietary/Mali-EULA.txt`.
-- EasyCast packaging and its other components — see
-  `LICENSES/proprietary/EasyCast-THIRD-PARTY.txt` and
-  `LICENSES/proprietary/Vulkan-Loader-LICENSE.txt`.
+- **ARM Mali userspace driver** (`libmali.so.1`, the `libMaliVulkan.so.1` ICD
+  wrapper and the EGL/GBM/GLES wrappers) — ARM Mali Driver EULA, see
+  `LICENSES/proprietary/Mali-EULA.txt`.  The licence text is included in the
+  package.
+- **ROCKNIX libmali hook** (`libmali-hook.so.1`) — Rockchip Electronics
+  Co., Ltd, GPL-2.0-or-later.  Its corresponding source is in the source
+  archive under `third_party/mali-hook/` (see `third_party/mali-hook/README.md`).
+- **Vulkan loader** — KhronosGroup and contributors, principally Apache-2.0;
+  see `LICENSES/proprietary/Vulkan-Loader-LICENSE.txt`.
+- **EasyCast package notices** — the validated userspace driver set was
+  shipped in EasyCast 0.3.1; see
+  `LICENSES/proprietary/EasyCast-THIRD-PARTY.txt`.
 
-No ARM userspace driver source is available or included.  Do not redistribute
-a `--with-driver` package without checking the EULA terms.
+No ARM userspace driver source is available or included.  Redistributing the
+package also redistributes the ARM userspace driver, so keep the Mali EULA and
+the notices above with every copy.
 
 ## Acknowledgements
 

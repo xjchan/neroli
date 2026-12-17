@@ -38,6 +38,8 @@
 - [x] Refuse to start on a kernel/driver mismatch instead of black-screening.
 - [x] Point the 3DS shelf at the app on the device (`/data/banana/systems.conf`
       + `neroli-3ds` launcher, written by the installer; reversible).
+- [x] Bundle the Mali userspace driver under the Mali EULA so the package no
+      longer needs an installed EasyCast (hook source included).
 - [ ] Remove Peel from the BananaOS image (`run-peel`, `/usr/lib/peel`, the Peel
       settings), so a fresh card starts the app too.
 - [ ] Make the Store entry a real release.

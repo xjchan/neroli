@@ -1,17 +1,21 @@
 #!/bin/sh
-# Run on the device (as root): load EasyCast's Mali module, run the Azahar core
-# headless for FRAMES frames, then if the process is still alive after WAIT
-# seconds, dump every thread's kernel stack and kill it.  Restores Panfrost.
+# Run on the device (as root): load the app's bundled Mali driver, run the
+# Azahar core headless for FRAMES frames, then if the process is still alive
+# after WAIT seconds, dump every thread's kernel stack and kill it.  Restores
+# Panfrost.
 #
 #   ssh ... 'sh -s' < scripts/probe-teardown.sh
 #
-# Env: FRAMES (10), WAIT (12), DRIVER (/data/vendor-gpu/easycast),
+# Env: FRAMES (10), WAIT (12), DRIVER (the installed app runtime),
 #      RUN (/data/peel/vulkan), GAME (mario 3D Land).
 set -u
 
 FRAMES=${FRAMES:-10}
 WAIT=${WAIT:-12}
-DRIVER=${DRIVER:-/data/vendor-gpu/easycast}
+APP=${APP:-/data/banana/neroli}
+V=$(cat "$APP/current" 2>/dev/null || true)
+RUNTIME=${RUNTIME:-$APP/runtime/$V}
+DRIVER=${DRIVER:-$RUNTIME}
 RUN=${RUN:-/data/peel/vulkan}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 LOG=${LOG:-/tmp/neroli-teardown.log}

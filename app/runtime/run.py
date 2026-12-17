@@ -11,10 +11,8 @@ mali_kbase.ko takes its place.  The frontend (neroli) takes DRM master itself,
 before it creates a Vulkan device, because libmali takes it at device creation.
 On the way out Panfrost is put back, always, so the menu can draw again.
 
-The Mali kernel module and the userspace libmali may be bundled with the app or
-borrowed from an installed EasyCast.  A bundled module takes precedence over
-the one in the userspace driver directory.  NEROLI_DRIVER names another driver
-directory for development.
+The Mali kernel module and the userspace libmali ship in the app's runtime
+directory.  NEROLI_DRIVER names another driver directory for development.
 """
 from __future__ import annotations
 
@@ -113,18 +111,11 @@ def find_driver() -> Path:
     if os.environ.get('NEROLI_DRIVER'):
         candidates.append(Path(os.environ['NEROLI_DRIVER']))
     candidates += [HERE, ROOT]
-    easycast = Path('/data/banana/easycast')
-    try:
-        version = (easycast / 'current').read_text().strip()
-        candidates.append(easycast / 'runtime' / version)
-    except OSError:
-        pass
-    candidates.append(Path('/data/vendor-gpu/easycast'))
     for candidate in candidates:
         if all((candidate / name).is_file() for name in DRIVER_NAMES):
             return candidate
-    raise RuntimeError('the Mali userspace driver (lib/mali.json) was not found; '
-                       'install EasyCast or bundle the libmali drivers with the app')
+    raise RuntimeError('the bundled Mali userspace driver (lib/mali.json) was not '
+                       'found; reinstall Neroli')
 
 
 def find_module(driver: Path) -> Path:
@@ -137,7 +128,7 @@ def find_module(driver: Path) -> Path:
         module = candidate / 'mali_kbase.ko'
         if module.is_file():
             return module
-    raise RuntimeError('mali_kbase.ko was not found in the app or the Mali driver')
+    raise RuntimeError('mali_kbase.ko was not found in the app or the userspace driver')
 
 
 def choose_game(argv: list[str], log: Log) -> Path | None:

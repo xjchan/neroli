@@ -12,6 +12,8 @@
     neroli_update.py              installer (also the Store's "setup" hook)
     neroli_vk.so                  Vulkan core
     neroli                     native Vulkan/KMS frontend (source vk_kms.c)
+    mali_kbase.ko                 self-built Mali kernel module
+    lib/                          Mali userspace driver (libmali, ICD, hook)
     assets/                       picker/tile pictures
   userdata/
     save/                         Neroli user directory (NEROLI_SAVE)
@@ -20,17 +22,18 @@
     logs/                         run-*.log and frontend-*.log
 ```
 
-The driver may be bundled in `runtime/<version>` (`mali_kbase.ko` and `lib/`) or
-borrowed from `/data/banana/easycast/runtime/<version>`; a development copy is
-picked up from `/data/vendor-gpu/easycast`.  `NEROLI_DRIVER` overrides the
-search.  The tile lives at `/data/store/tiles/` (`Neroli.sh` in the shared `gamelist.xml` and `images/`).
+The app is self-contained: `runtime/<version>` carries both `mali_kbase.ko`
+and the userspace driver in `lib/`.  `NEROLI_DRIVER` points the launcher at
+another driver directory for development.  The tile lives at
+`/data/store/tiles/` (`Neroli.sh` in the shared `gamelist.xml` and `images/`).
 
 ## Launch
 
 1. The menu starts the tile; it has already let go of DRM master
    (`ui/src/kms.cpp` hands the panels over and takes them back).
-2. `run.py` finds a driver, checks its vermagic against `uname -r` and that the
-   system is aarch64.  A mismatch stops here: no module is touched.
+2. `run.py` finds its bundled driver, checks the kernel module's vermagic
+   against `uname -r` and that the system is aarch64.  A mismatch stops here:
+   no module is touched.
 3. `rmmod panfrost`, `insmod mali_kbase.ko`, `/dev/mali0` must appear.
 4. The GPU governor is set to `performance` (restored on exit).
 5. `vk_kms` starts.  It takes DRM master **before** the core exists: libmali

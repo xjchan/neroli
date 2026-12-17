@@ -6,7 +6,6 @@
 sh scripts/build-native.sh        # build/vk_kms (and the probe programs)
 sh scripts/build-mali-kbase.sh    # artifacts/mali-kbase/... no-runtime-pm.ko
 sh scripts/make-package.sh        # dist/neroli-<version>-bananaos-aarch64.tar.gz
-sh scripts/make-package.sh --with-driver   # also carry EasyCast's libmali blobs (test only)
 ```
 
 The package has **no top folder** (the Store's `root: "."`), and the app
@@ -21,11 +20,12 @@ runtime/0.1.0/neroli_update.py
 runtime/0.1.0/neroli
 runtime/0.1.0/neroli_vk.so
 runtime/0.1.0/mali_kbase.ko
+runtime/0.1.0/lib/{mali.json,libmali.so.1,libMaliVulkan.so.1,libvulkan.so.1,…}
 runtime/0.1.0/assets/{icon,screen}.png
-[ lib/…  with --with-driver ]
 ```
 
-The compressed package is about 18 MB (64 MB core; 18 MB gzip).
+The compressed package is about 42 MiB, including the ~60 MB ARM userspace
+driver.  The exact size is printed by `scripts/make-package.sh`.
 
 ## Install
 
@@ -46,12 +46,12 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 
 `neroli_update.py --setup`:
 
-1. finds the version's runtime and checks its files;
-2. reads the self-built module from the runtime (or the driver directory) and
-   checks its vermagic against the running kernel; it still needs an installed
-   EasyCast for userspace libmali unless the package carries it;
-3. copies `runtime/<version>` into `<dest>/runtime/<version>`, moves `current`
-   (keeping `previous`) and creates `userdata/{save,system,config,home,data,logs}`;
+1. finds the version's runtime and checks that its files, the self-built kernel
+   module and the bundled userspace Mali driver are present;
+2. checks the module's vermagic against the running kernel;
+3. copies `runtime/<version>` into `<dest>/runtime/<version>`, updates `current`
+   (keeping the old version in `previous`) and creates
+   `userdata/{save,system,config,home,data,logs}`;
 4. writes the shared tile `/data/store/tiles/` (`Neroli.sh`, its line in
    `gamelist.xml`, `images/neroli-icon.png` and `images/neroli-tile.png`); both
    are one square 512 cream picture of the mark (the same shape GBA DS's shelf
@@ -59,7 +59,7 @@ The Store's layout entry runs the app's own installer on the unpacked package:
    read that;
 5. writes `/data/banana/neroli/neroli-3ds` and sets
    `[3ds] run = /data/banana/neroli/neroli-3ds %ROM%` and
-   `ext = 3ds cci cxi 3dsx zcci sh` in `/data/banana/systems.conf` (the card's
+   `ext = 3ds cci cxi cia 3dsx zcci sh` in `/data/banana/systems.conf` (the card's
    systems list, merged over the image's), so the 3DS shelf lists native dumps
    and starts this app (`.sh` Pocket Native launchers are handed back to the
    image's `run-3ds`);
@@ -108,13 +108,14 @@ the BananaLinux tree).
 
 ## Driver and licensing
 
-The `mali_kbase` kernel module is now built from the Rocknix source (GPL-2.0)
-and is required in the package runtime; its build, validation and runtime-PM
+The `mali_kbase` kernel module is built from the Rocknix source (GPL-2.0) and
+is required in the package runtime; its build, validation and runtime-PM
 caveat are documented in [docs/mali-kbase.md](mali-kbase.md).  The ARM
-userspace `libmali` remains proprietary under the Mali EULA.  It is not
-redistributed by default: a released package borrows it from an installed
-EasyCast, while `--with-driver` carries EasyCast's userspace blobs for testing
-and requires the EULA question to be settled.
+userspace `libmali` is proprietary under the Mali EULA and is bundled in the
+package runtime (`runtime/<version>/lib/`); `scripts/make-package.sh` requires
+it at build time (`MALI_LIB=...` overrides the input directory).  The Mali
+EULA and the other notices are copied into the package; the GPL source for the
+`libmali-hook.so.1` is in the source archive under `third_party/mali-hook/`.
 
 The Azahar core is GPL-3.0-or-later; the `neroli` frontend, `run.py`, `compat.py` and the
 installer are part of this project's source.

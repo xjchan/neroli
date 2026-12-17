@@ -2,18 +2,22 @@
 
 What the app installs as `/data/banana/neroli/runtime/<version>/`:
 
-- `run.py` — launcher: finds the Mali driver, checks the kernel, loads it,
-  starts `neroli`, always restores Panfrost; logs under `userdata/logs/`.
+- `run.py` — launcher: uses the bundled Mali driver, checks the kernel, loads
+  it, starts `neroli`, always restores Panfrost; logs under `userdata/logs/`.
 - `compat.py` — the module/kernel check (vermagic vs `uname -r`, aarch64).
 - `neroli_update.py` — installer, also the Store's `setup` hook.
 - `VERSION` — the app version.
+- `mali_kbase.ko` — self-built Mali kernel module.
+- `lib/` — bundled ARM Mali userspace driver (libmali, Vulkan ICD/loader, hook).
 - `assets/` — pictures the installer puts on the tile.
 - `run.py` also handles a `.cia` argument by installing it into the emulated
   NAND; the picker offers the same for a picked `.cia`.
 
 Binaries are not committed: `neroli_vk.so` is built from the Azahar core source
-and the `neroli` frontend from this repository (`output/vulkan-feasibility/vk_kms.c`); the
-Mali blobs come from EasyCast and are subject to ARM's EULA.
+and the `neroli` frontend from this repository (`output/vulkan-feasibility/vk_kms.c`).
+The package runtime carries `mali_kbase.ko` (self-built from the Rocknix
+source) and the ARM Mali userspace driver in `lib/`; the latter is
+proprietary and redistributed under ARM's EULA.
 
 `neroli_update.py` also writes `/data/banana/neroli/neroli-3ds` (the launcher
 the 3DS shelf's `run` line points at) and the `[3ds] run` override in

@@ -26,7 +26,7 @@ __pycache__/
 .work/backup/
 .work/tools/
 
-# local-only research, planning and the EasyCast driver package
+# local-only research, planning and vendor Mali driver packages
 research/
 openspec/
 output/vendor-gpu/

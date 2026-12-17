@@ -2,9 +2,12 @@
 # Run on the device, with the menu stopped and no Peel game running.
 set -eu
 
-DRIVER=${1:-/data/vendor-gpu/easycast}
+APP=${APP:-/data/banana/neroli}
+V=$(cat "$APP/current" 2>/dev/null || true)
+RUNTIME=${RUNTIME:-$APP/runtime/$V}
+DRIVER=${1:-${DRIVER:-$RUNTIME}}
 LIB="$DRIVER/lib"
-CORE=${NEROLI_CORE:-/data/peel/vulkan/lib/neroli_vk.so}
+CORE=${NEROLI_CORE:-$RUNTIME/neroli_vk.so}
 FRONTEND=${VKTEST:-/data/peel/vulkan/bin/vktest_vk}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 

@@ -1,8 +1,8 @@
 #!/bin/sh
 # Run on the device (as root): stop the menu, take the GPU away from Panfrost,
-# load EasyCast's Mali module and run vk_kms with the Azahar Vulkan core on the
-# two panels.  Writes the run log to /data/vendor-gpu/vk_kms_mali.log and
-# restores Panfrost and the menu on the way out.
+# load the app's bundled Mali driver and run vk_kms with the Azahar Vulkan core
+# on the two panels.  Writes the run log to /tmp/neroli-vk_kms.log and restores
+# Panfrost and the menu on the way out.
 #
 # busybox init respawns /usr/bin/banana-ui-session as soon as the menu exits, so
 # for the duration of the test its inittab line is commented out through a bind
@@ -10,16 +10,19 @@
 #
 #   ssh ... 'FRAMES=150 sh -s' < scripts/run-kms.sh
 #
-# Env: FRAMES (300), DRIVER (/data/vendor-gpu/easycast),
+# Env: FRAMES (300), DRIVER (the installed app runtime),
 #      RUN (/data/peel/vulkan), GAME (mario 3D Land), WAIT (90),
 #      VK_KMS_DUMP (/tmp/frame), VK_KMS_DUMP_AT (120).
 set -u
 
 FRAMES=${FRAMES:-300}
-DRIVER=${DRIVER:-/data/vendor-gpu/easycast}
+APP=${APP:-/data/banana/neroli}
+V=$(cat "$APP/current" 2>/dev/null || true)
+RUNTIME=${RUNTIME:-$APP/runtime/$V}
+DRIVER=${DRIVER:-$RUNTIME}
 RUN=${RUN:-/data/peel/vulkan}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
-LOG=${LOG:-/data/vendor-gpu/vk_kms_mali.log}
+LOG=${LOG:-/tmp/neroli-vk_kms.log}
 WAIT=${WAIT:-90}
 
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }

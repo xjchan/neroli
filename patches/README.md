@@ -235,3 +235,30 @@ watched address, the hand-over write span that covers it, and when the page is a
 shut or disarmed.  Off by default; no extra per-frame output when not set.  The
 diagnostic string can be large (a few lines per frame while enabled), so use it on
 short runs.
+
+## 0019 — Dynarmic loop branch optimization (azahar-rf)
+
+Ported from `rfandango/azahar-rf` commit `2ac1ae82` ("Recompiler: a loop's
+branch back inline, one branch a turn") and the two Dynarmic commits it
+carries: `rfandango/dynarmic` `4eddc54c` and `2522a8b` (the old core's
+Dynarmic is at `0b573167`).  The patch changes
+`externals/dynarmic`'s A32 arm64 direct translator only, bringing both the
+loop-back time check that happens once the branch has been taken and the
+one-branch-per-turn code layout.  The RF release notes report fewer cycles in
+recompiled copy/fill/scan loops; the local A/B on the RG DS is in
+`docs/performance.md`.  The upstream commit's fault-finding additions in
+`a32_address_space`/`A32::UserConfig` are not needed for code generation and
+were not ported.
+
+## 0020 — instruction ticks left at a non-100% CPU clock (azahar-rf)
+
+From `rfandango/azahar-rf` commit `414db592` ("Emulation thread: slice time at
+any clock, self switch, hand-over lock").  `Timing::Timer` gains
+`GetInstructionTicksLeft()`: the number of instruction ticks (as AddTicks
+counts them) that use up the timer's remaining downcount when the processor
+clock is not the console's own.  Dynarmic's `GetTicksRemaining()` and DynCom's
+`Run()` use it, so a slice is not cut into a series of short runs at a CPU
+clock setting such as 125%/150%/200%.  The self-switch part of the same RF
+commit is already present in this core (`ThreadManager::Reschedule`), and the
+memory-tracking fast path targets a different `MemorySystem` layout, so only
+the tick handling is ported here.  See `docs/performance.md` for the A/B.

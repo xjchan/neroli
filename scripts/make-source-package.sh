@@ -46,11 +46,11 @@ done
 cp -R "$ROOT/output/vulkan-feasibility/libretro" "$STAGE/frontend/"
 
 cp -R "$ROOT/app" "$ROOT/assets" "$ROOT/scripts" "$ROOT/patches" "$ROOT/docs" "$ROOT/store" \
-      "$ROOT/LICENSES" "$STAGE/"
+      "$ROOT/LICENSES" "$ROOT/third_party" "$STAGE/"
 find "$STAGE" -type d -name __pycache__ -prune -exec rm -rf {} +
 find "$STAGE" -type f -name '*.pyc' -delete
-cp "$ROOT/README.md" "$ROOT/WORKSPACE.md" "$ROOT/STATUS.md" \
-   "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
+cp "$ROOT/README.md" "$ROOT/README.zh-CN.md" "$ROOT/WORKSPACE.md" \
+   "$ROOT/STATUS.md" "$ROOT/THIRD_PARTY_NOTICES.md" "$STAGE/"
 
 cat > "$STAGE/README-SOURCE.md" <<EOF
 # Neroli $VERSION - source
@@ -68,6 +68,10 @@ Corresponding source for \`$NAME-$VERSION-bananaos-aarch64.tar.gz\`.
 - \`app/\`, \`assets/\`, \`store/\`, \`scripts/\`, \`patches/\` - launcher, installer,
   icon sources, Store entry, build and packaging
   scripts, and the driver/core patches.
+- \`third_party/mali-hook/\` - Rockchip GPL-2.0-or-later source for the
+  \`libmali-hook.so.1\` redistributed in the binary package.  The ARM
+  \`libmali.so.1\` and wrapper libraries themselves are proprietary binaries
+  under the Mali EULA; their licence texts are in \`LICENSES/proprietary/\`.
 - \`THIRD_PARTY_NOTICES.md\`, \`LICENSES/\` - component and license notices.
 
 The kernel itself (Linux 7.2.7-banana) is supplied by the operating system

@@ -7,9 +7,18 @@ is **Neroli**; the emulator core it loads is **Azahar**.
 
 - Driver: the self-built `mali_kbase.ko` from Rocknix `mali_kbase` commit
   `39da994` (runtime PM disabled; the runtime-PM-on build fails probe on this
-  device) probes `/dev/mali0`; the borrowed EasyCast 0.3.1 userspace libmali
-  reports `Mali-G52 29.1.0`, Vulkan 1.3.303.  The installed runtime uses this
-  self-built module; see `docs/mali-kbase.md`.
+  device) probes `/dev/mali0`; the bundled ROCKNIX/EasyCast 0.3.1 userspace
+  libmali reports `Mali-G52 29.1.0`, Vulkan 1.3.303.  The installed runtime uses
+  this self-built module; see `docs/mali-kbase.md`.
+- Self-contained driver set (2026-12-17): the package now bundles the Mali
+  userspace driver in `runtime/<version>/lib/`, including the Vulkan loader,
+  the Rocknix libmali hook and the EGL/GBM/GLES wrappers, and carries the Mali
+  EULA and notices.  `run.py` and `neroli_update.py` no longer search the
+  EasyCast paths.  The hook source is in the source package under
+  `third_party/mali-hook/`; the package still uses the self-built kernel module.
+  A 10-frame Mario Kart 7 run after installing this package loaded the module
+  and libmali from `runtime/0.1.0/`, logged `VK_DRIVER: Mali-G52 29.1.0`, exited
+  0 and restored Panfrost and the menu; no EasyCast path appears in the run.
 - Driver validation: with the self-built module, a 10-frame Mario Kart 7 test
   rendered through `VK_DRIVER: Mali-G52 29.1.0`, exited 0 and restored Panfrost;
   the installed app's run log shows `CV-102 module` and `CV-202` at the runtime
@@ -185,10 +194,23 @@ is **Neroli**; the emulator core it loads is **Azahar**.
 
 ## Core experiments (2026-12)
 
-- The best core is LTO `4118dcca` (LTO default build of the current source + patch
-  0017); MK7 2x/1x actual-race p95 is 16.8–17.1 ms, the same as non-LTO `57c8b370`
-  (LTO: 62 -> 53 MiB; RSS 891 -> 882 MiB).  The installed runtime core is non-LTO
-  `57c8b370` again (user request, 2026-12-17).  The older
+- RF CPU port on branch `azahar-rf-cpu-port` (2026-12-17/18): patches 0019
+  (Dynarmic loop branch, azahar-rf `2ac1ae82`) and 0020
+  (`GetInstructionTicksLeft`, azahar-rf `414db592`).  Build and 3000-frame MK7
+  runs passed; the A/B against non-LTO `57c8b370` showed no p95 frame-time gain
+  (18.71 against 18.66 ms) and a slightly lower main-thread CPU p95 (12.66
+  against 12.34 ms), at the edge of noise.  The new core (`244df8cd...`) is now
+  the baseline for subsequent A/Bs and is installed on the handheld
+  (2026-12-18); the previous non-LTO baseline remains in
+  `userdata/backup/neroli_vk.57c8-nolto.so`.  Not promoted to the LTO release
+  package; see `docs/performance.md`.  The 414db592 self-switch was already
+  present; its memory fast path targets a different MemorySystem layout.
+- Before the RF CPU port, the best core was LTO `4118dcca` (LTO default build of
+  the current source + patch 0017); MK7 2x/1x actual-race p95 is 16.8–17.1 ms,
+  the same as non-LTO `57c8b370` (LTO: 62 -> 53 MiB; RSS 891 -> 882 MiB).  The
+  runtime core was switched back to non-LTO `57c8b370` at the user's request on
+  2026-12-17; the RF port core replaced it and is now the baseline on
+  2026-12-18.  The older
   experiments below are historical; `249b6c5` was the best before 2026-12-16:
   57.4 fps at 1x, 44.7 at 3x.
 - Azahar 2127.1: faster GPU (0.73 ms) but slower CPU (code cache removed) and a
@@ -220,12 +242,11 @@ is **Neroli**; the emulator core it loads is **Azahar**.
   warm-up and the texture-decode path need profiling (see `issues/0005`).
 - Saves are isolated under `userdata/save` but there is no migration from
   Peel's save directory.
-- The package carries the self-built GPL `mali_kbase.ko`, but not the ARM
-  userspace Mali blobs (EULA).  It still borrows userspace libmali from
-  `/data/banana/easycast` or `/data/vendor-gpu/easycast`; a release that carries
-  its own userspace driver would need the EULA redistribution question answered
-  (`issues/0004`).  The kernel module's source is in the source package; the
-  runtime-PM-on variant still needs a fix if runtime PM is wanted.
+- The package carries both the self-built GPL `mali_kbase.ko` and the ARM
+  userspace libmali under the Mali EULA (keep the EULA and notices with every
+  copy).  The kernel module's source and the libmali hook source are in the
+  source package; the runtime-PM-on kernel variant still needs a fix if runtime
+  PM is wanted.
 - No updater UI and no Store release yet: the catalog entry is a local file
   (`store/catalog-entry.json`).
 

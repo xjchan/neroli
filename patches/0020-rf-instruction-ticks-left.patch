@@ -1,0 +1,66 @@
+--- a/src/core/core_timing.h
++++ b/src/core/core_timing.h
+@@ -204,6 +204,14 @@
+ 
+         s64 GetDowncount() const;
+ 
++        /// How many ticks of instructions, as AddTicks takes them, use up what is left of the
++        /// slice. At the console's own clock that is the downcount. At another clock a tick of
++        /// an instruction is not one of the timer's: a program given the downcount itself at
++        /// three times the clock came back with two thirds of its slice left, and went up to an
++        /// event in a row of runs, each over a third of what was left (23 of them for 10,000
++        /// ticks), with a round of all the cores for each.
++        u64 GetInstructionTicksLeft() const;
++
+         void ForceExceptionCheck(s64 cycles);
+ 
+         void MoveEvents();
+--- a/src/core/core_timing.cpp
++++ b/src/core/core_timing.cpp
+@@ -399,4 +399,21 @@
+     return downcount;
+ }
+ 
++u64 Timing::Timer::GetInstructionTicksLeft() const {
++    if (downcount <= 0) {
++        return 0;
++    }
++    if (cpu_clock_scale == 1.0) {
++        return static_cast<u64>(downcount);
++    }
++    // The fewest that AddTicks takes all of the downcount for (the loop: for the rounding)
++    const double left = static_cast<double>(downcount) - tick_remainder;
++    u64 ticks = static_cast<u64>(std::ceil(left / cpu_clock_scale));
++    while (static_cast<double>(ticks) * cpu_clock_scale + tick_remainder <
++           static_cast<double>(downcount)) {
++        ticks++;
++    }
++    return ticks;
++}
++
+ } // namespace Core
+--- a/src/core/arm/dynarmic/arm_dynarmic.cpp
++++ b/src/core/arm/dynarmic/arm_dynarmic.cpp
+@@ -237,8 +237,9 @@
+         parent.GetTimer().AddTicks(ticks);
+     }
+     std::uint64_t GetTicksRemaining() override {
+-        s64 ticks = parent.GetTimer().GetDowncount();
+-        return static_cast<u64>(ticks <= 0 ? 0 : ticks);
++        // In the ticks the recompiled code counts and hands to AddTicks, which are not the
++        // timer's where the processor's clock is not the console's own
++        return parent.GetTimer().GetInstructionTicksLeft();
+     }
+     std::uint64_t GetTicksForCode(bool is_thumb, VAddr pc, std::uint32_t instruction) override {
+ #ifdef CITRA_ENABLE_TRACE_MARKERS
+--- a/src/core/arm/dyncom/arm_dyncom.cpp
++++ b/src/core/arm/dyncom/arm_dyncom.cpp
+@@ -27,7 +27,7 @@
+     if (break_flag) [[unlikely]] {
+         return;
+     }
+-    ExecuteInstructions(std::max<s64>(timer->GetDowncount(), 0));
++    ExecuteInstructions(timer->GetInstructionTicksLeft());
+ }
+ 
+ void ARM_DynCom::Step() {

@@ -1,12 +1,11 @@
 """Hardware compatibility check for the Neroli app.
 
-The one rule that matters is that EasyCast's Mali kernel module (`mali_kbase.ko`)
+The one rule that matters is that the bundled Mali kernel module (`mali_kbase.ko`)
 was built for exactly the running kernel: its `vermagic` must name `uname -r`,
 on a 64-bit ARM system.  Everything else (OS, device model) is reported so a
 failure can be read from the log.
 
-The module may be bundled with the app or borrowed from an installed EasyCast;
-the caller passes its path.  Run this file directly for a JSON report:
+The caller passes the module path.  Run this file directly for a JSON report:
 
     python3 -I compat.py [path/to/mali_kbase.ko]
 """
@@ -21,7 +20,8 @@ from pathlib import Path
 
 # The configuration the app has been run on.  A kernel match on another one is
 # still allowed, but the report says it is untested.
-TESTED = {('bananaos', '0.6.0.1', 'Anbernic RG DS')}
+TESTED = {('bananaos', '0.6.0.1', 'Anbernic RG DS'),
+          ('bananaos', '0.7.0', 'Anbernic RG DS')}
 
 
 def parse_release(text: str) -> dict[str, str]:
