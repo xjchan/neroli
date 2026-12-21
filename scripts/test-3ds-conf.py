@@ -65,4 +65,41 @@ with tempfile.TemporaryDirectory() as tmp:
           all(fmt in ext.split() for fmt in ('3ds', 'cci', 'cxi')), ext)
     check('3ds shelf launcher written', (dest / 'neroli-3ds').is_file())
 
+    # A Store-installed app remembers the previous 3DS shelf reference and
+    # restores it (and its listing pictures) when the Store removes it.
+    shelf_dest = Path(tmp) / 'shelf-dest'
+    shelf_conf = Path(tmp) / 'shelf-systems.conf'
+    shelf_conf.write_text('[3ds]\nrun = /usr/libexec/banana/run-3ds %ROM%\next = sh\n\n[psx]\nrun = x\n')
+    shelf_tiles = Path(tmp) / 'store'
+    (shelf_tiles / 'images').mkdir(parents=True)
+    (shelf_tiles / 'media' / 'box').mkdir(parents=True)
+    (shelf_tiles / 'images' / 'neroli-icon.png').write_bytes(b'x')
+    (shelf_tiles / 'media' / 'box' / 'Neroli.png').write_bytes(b'x')
+    upd.enable_3ds(shelf_dest, shelf_conf)
+    shelf_text = shelf_conf.read_text()
+    check('shelf backup written', (shelf_dest / 'shelf-backup.json').is_file())
+    check('pre remove script written', (shelf_dest / 'neroli-pre-remove').is_file())
+    check('shelf points at Neroli launcher',
+          'run = %s %%ROM%%' % (shelf_dest / 'neroli-3ds') in shelf_text, shelf_text)
+    upd.remove_3ds(shelf_dest, shelf_conf, shelf_tiles)
+    restored = shelf_conf.read_text()
+    check('shelf reference restored',
+          'run = /usr/libexec/banana/run-3ds %ROM%' in restored and 'ext = sh' in restored, restored)
+    check('other systems survive removal', '[psx]\nrun = x' in restored, restored)
+    check('listing pictures removed on Store remove',
+          not (shelf_tiles / 'images' / 'neroli-icon.png').exists() and
+          not (shelf_tiles / 'media' / 'box' / 'Neroli.png').exists())
+    check('shelf backup removed', not (shelf_dest / 'shelf-backup.json').exists())
+
+    # If another app took the shelf after ours, removal must not overwrite it.
+    shelf_dest = Path(tmp) / 'shelf-dest-other'
+    shelf_conf = Path(tmp) / 'shelf-systems-other.conf'
+    shelf_conf.write_text('[3ds]\nrun = /usr/libexec/banana/run-3ds %ROM%\next = sh\n')
+    upd.enable_3ds(shelf_dest, shelf_conf)
+    upd.set_system_run(shelf_conf, '3ds', '/other/run-3ds %ROM%')
+    upd.remove_3ds(shelf_dest, shelf_conf, shelf_tiles)
+    check('another app shelf reference is left alone',
+          'run = /other/run-3ds %ROM%' in shelf_conf.read_text(), shelf_conf.read_text())
+
+
 sys.exit(1 if failures else 0)

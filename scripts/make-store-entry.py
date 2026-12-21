@@ -50,10 +50,6 @@ def main() -> int:
         raise SystemExit('missing package: %s (run scripts/make-package.sh)' % PACKAGE)
     version = (ROOT / 'app' / 'runtime' / 'VERSION').read_text().strip()
     entry = json.loads(ENTRY.read_text())
-    entry['releasedate'] = '20261211T000000'
-    entry['developer'] = 'Neroli'
-    entry['accent'] = '#e0a526'
-
     if args.local:
         out = ROOT / 'dist' / 'store-local'
         entry['release'] = {
@@ -86,6 +82,9 @@ def main() -> int:
     shutil.copy2(PACKAGE.with_name(PACKAGE.name + '.sha256'), out / PACKAGE.with_name(PACKAGE.name + '.sha256').name)
     if SOURCE.is_file():
         shutil.copy2(SOURCE, out / SOURCE.name)
+        if SOURCE.with_name(SOURCE.name + '.sha256').is_file():
+            shutil.copy2(SOURCE.with_name(SOURCE.name + '.sha256'),
+                         out / (SOURCE.name + '.sha256'))
     (out / 'catalog-entry.json').write_text(json.dumps(entry, ensure_ascii=False, indent=2) + '\n')
     print(json.dumps(entry, ensure_ascii=False, indent=2))
     print('bundle: %s' % out)

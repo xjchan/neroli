@@ -47,6 +47,13 @@ with tempfile.TemporaryDirectory() as tmp:
     check('installer skips the compat check when asked',
           result['compat'] is None, repr(result.get('compat')))
 
+    fake = tmp_path / 'root' / 'data' / 'banana' / 'neroli'
+    check('store fake-root paths follow the destination',
+          upd.support_paths(fake) == (tmp_path / 'root' / 'data' / 'store' / 'tiles',
+                                      tmp_path / 'root' / 'data' / 'banana' / 'systems.conf'))
+    check('non-store destinations keep the defaults',
+          upd.support_paths(tmp_path / 'custom') == (upd.DEFAULT_TILES, upd.DEFAULT_SYSTEMS))
+
     broken = make_package(tmp_path / 'broken')
     (broken / 'runtime' / '0.1.0' / 'lib' / 'libmali.so.1').unlink()
     try:

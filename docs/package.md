@@ -44,6 +44,11 @@ The Store's layout entry runs the app's own installer on the unpacked package:
 }
 ```
 
+`--tiles` and `--systems-conf` default beside `--dest` when it ends in
+`banana/neroli` (`<root>/store/tiles` and `<root>/banana/systems.conf`), so a
+Store test in a fake root stays in that root; the handheld resolves them to
+`/data/store/tiles` and `/data/banana/systems.conf`.  Explicit paths override.
+
 `neroli_update.py --setup`:
 
 1. finds the version's runtime and checks that its files, the self-built kernel
@@ -68,7 +73,9 @@ The in-app settings screen writes `userdata/config/neroli.conf` (see
 `docs/settings.md`); the installer only creates the directory.
 
 `--no-3ds` skips 5–6.  `--enable-3ds` points the shelf at an installed runtime
-later without reinstalling.
+later without reinstalling.  The installer saves the previous `[3ds]` run/ext in
+`shelf-backup.json`; the Store runs the generated `neroli-pre-remove` before
+uninstalling, restoring that reference and removing Neroli's listing pictures.
 
 A hand install is the same command:
 
@@ -82,12 +89,12 @@ switch for the shelf to use the new `run` line.
 ## Catalog entry
 
 `store/catalog-entry.json` is one app object for the Store catalog (`schema: 1`),
-with the media in `store/apps/neroli/`.  It has no `release` block: generate
-the publishable entry with:
+with the media in `store/apps/neroli/`.  Its `release` block points at the
+GitHub release in `xjchan/neroli`; regenerate the publishable entry with:
 
 ```sh
 python3 scripts/make-store-entry.py --local          # file:// package for a device test
-python3 scripts/make-store-entry.py --github OWNER/REPO  # GitHub Releases
+python3 scripts/make-store-entry.py --github xjchan/neroli  # GitHub Releases
 python3 scripts/make-store-entry.py --base-url URL   # a pinned package URL
 ```
 
@@ -95,7 +102,8 @@ Each mode writes `dist/store-{local,github,url}/catalog-entry.json`, the media,
 the package and the source.  `scripts/install-store-local.sh` merges the local
 entry into the handheld's catalog; the Store's own CLI can then refresh and
 install it.  Fields follow the Store's documented layout (`store/README.md` in
-the BananaLinux tree).
+the BananaLinux tree).  The China Edition submission uses the `china-edition`
+branch of `zjz1012/BananaLinux`; see `store/README.md` for the PR layout.
 
 ## Driver and licensing
 

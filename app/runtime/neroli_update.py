@@ -27,6 +27,21 @@ import compat  # noqa: E402
 DEFAULT_DEST = Path('/data/banana/neroli')
 DEFAULT_TILES = Path('/data/store/tiles')
 DEFAULT_SYSTEMS = Path('/data/banana/systems.conf')
+
+
+def support_paths(dest: Path) -> tuple[Path, Path]:
+    """Where the shelf pieces live beside a Store destination.
+
+    The Store runs the installer with a destination under its own root when it
+    tests in a fake root (`.../data/banana/neroli`).  Keep the tile list and
+    systems list under that same root; on the handheld the result is the usual
+    /data/store/tiles and /data/banana/systems.conf.
+    """
+    if dest.name == 'neroli' and dest.parent.name == 'banana':
+        base = dest.parent.parent
+        return base / 'store' / 'tiles', base / 'banana' / 'systems.conf'
+    return DEFAULT_TILES, DEFAULT_SYSTEMS
+
 SHELF_LAUNCHER = 'neroli-3ds'
 TILE_NAME = 'neroli'  # the tile folder the Store maps /storage/.config/rocknixds/apps/neroli to
 ENTRY = 'Neroli.sh'
@@ -102,9 +117,59 @@ def set_system_run(path: Path, system: str, value: str) -> str:
     return set_system_key(path, system, 'run', value)
 
 
+
+def get_system_key(path: Path, system: str, key: str) -> str | None:
+    """Read one key from a systems list section, or None when it is absent."""
+    import re as _re
+    try:
+        text = path.read_text()
+    except OSError:
+        return None
+    cur = None
+    pattern = _re.compile(r'^' + _re.escape(key) + r'\s*=\s*(.*)$')
+    for line in text.splitlines():
+        stripped = line.strip()
+        match = _re.match(r'^\[\s*([^\]]+?)\s*\]\s*$', stripped)
+        if match:
+            cur = match.group(1).strip().lower()
+            continue
+        if cur == system:
+            match = pattern.match(stripped)
+            if match:
+                return match.group(1).strip()
+    return None
+
+
+def remove_system_key(path: Path, system: str, key: str) -> None:
+    """Remove one key from a systems list, leaving the other systems alone."""
+    import re as _re
+    try:
+        text = path.read_text()
+    except OSError:
+        return
+    out: list[str] = []
+    cur = None
+    pattern = _re.compile(r'^' + _re.escape(key) + r'\s*=')
+    for line in text.splitlines(True):
+        stripped = line.strip()
+        match = _re.match(r'^\[\s*([^\]]+?)\s*\]\s*$', stripped)
+        if match:
+            cur = match.group(1).strip().lower()
+            out.append(line if line.endswith('\n') else line + '\n')
+            continue
+        if cur == system and pattern.match(stripped):
+            continue
+        out.append(line if line.endswith('\n') else line + '\n')
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + '.tmp')
+    tmp.write_text(''.join(out))
+    os.replace(tmp, path)
+
+
 def shelf_launcher(dest: Path) -> Path:
     """The stable launcher the 3DS shelf's `run` line points at."""
     path = dest / SHELF_LAUNCHER
+    path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text('#!/bin/sh\n'
                     '# BananaOS 3DS launcher: the installed Neroli runtime for the game the menu started.\n'
                     '# Written by the app\'s installer (neroli_update.py); an update writes it again.\n'
@@ -116,8 +181,43 @@ def shelf_launcher(dest: Path) -> Path:
     return path
 
 
+def remember_shelf(dest: Path, systems: Path, launcher: Path) -> None:
+    """Remember the shelf reference before changing it, for a later remove."""
+    launcher_run = str(launcher) + ' %ROM%'
+    backup = dest / 'shelf-backup.json'
+    saved = None
+    if backup.is_file():
+        try:
+            saved = json.loads(backup.read_text())
+        except (OSError, ValueError):
+            saved = None
+    if (saved and saved.get('launcher') == launcher_run and
+            get_system_key(systems, '3ds', 'run') == launcher_run):
+        return
+    dest.mkdir(parents=True, exist_ok=True)
+    backup.write_text(json.dumps({
+        'launcher': launcher_run,
+        'run': get_system_key(systems, '3ds', 'run'),
+        'ext': get_system_key(systems, '3ds', 'ext'),
+        'systems': str(systems),
+    }, indent=2) + '\n')
+
+
+def write_pre_remove(dest: Path) -> None:
+    """Write the script the Store runs before removing the app."""
+    path = dest / 'neroli-pre-remove'
+    path.write_text('#!/bin/sh\n'
+                    'R=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\n'
+                    'V=$(cat "$R/current" 2>/dev/null)\n'
+                    '[ -f "$R/runtime/$V/neroli_update.py" ] || V=$(cat "$R/previous" 2>/dev/null)\n'
+                    'exec python3 -I "$R/runtime/$V/neroli_update.py" --remove-3ds --dest "$R"\n')
+    path.chmod(0o755)
+
+
 def enable_3ds(dest: Path, systems: Path) -> dict:
     launcher = shelf_launcher(dest)
+    remember_shelf(dest, systems, launcher)
+    write_pre_remove(dest)
     set_system_run(systems, '3ds', str(launcher) + ' %ROM%')
     # The image's shelf lists only Pocket Native .sh files on the 3DS system;
     # add the native dumps so they appear and come to this app (run.py sends a
@@ -126,6 +226,50 @@ def enable_3ds(dest: Path, systems: Path) -> dict:
     # handles them, so they are kept out of the 3DS shelf.
     set_system_key(systems, '3ds', 'ext', '3ds cci cxi 3dsx zcci sh')
     return {'launcher': str(launcher), 'systems': str(systems)}
+
+
+def remove_3ds(dest: Path, systems: Path, tiles: Path) -> dict:
+    """Undo the shelf references and listing pictures (for the Store's remove)."""
+    backup = dest / 'shelf-backup.json'
+    if not backup.is_file():
+        return {'restored': False, 'reason': 'no shelf backup'}
+    try:
+        saved = json.loads(backup.read_text())
+    except (OSError, ValueError):
+        saved = {}
+    saved_systems = Path(saved.get('systems') or systems)
+    launcher = saved.get('launcher')
+    restored = False
+    if launcher and get_system_key(saved_systems, '3ds', 'run') == launcher:
+        previous_run = saved.get('run')
+        if previous_run is None:
+            remove_system_key(saved_systems, '3ds', 'run')
+        else:
+            set_system_run(saved_systems, '3ds', previous_run)
+        previous_ext = saved.get('ext')
+        if previous_ext is None:
+            remove_system_key(saved_systems, '3ds', 'ext')
+        else:
+            set_system_key(saved_systems, '3ds', 'ext', previous_ext)
+        restored = True
+    for name in ('neroli-icon.png', 'neroli-tile.png', 'neroli-screen.png'):
+        try:
+            (tiles / 'images' / name).unlink()
+        except OSError:
+            pass
+    try:
+        (tiles / 'media' / 'box' / (APP_NAME + '.png')).unlink()
+    except OSError:
+        pass
+    try:
+        backup.unlink()
+    except OSError:
+        pass
+    try:
+        (dest / 'neroli-pre-remove').unlink()
+    except OSError:
+        pass
+    return {'restored': restored, 'systems': str(saved_systems)}
 
 
 def package_version(source: Path) -> str:
@@ -253,7 +397,8 @@ def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--setup', metavar='PACKAGE', help='the unpacked package to install')
     parser.add_argument('--dest', default=str(DEFAULT_DEST))
-    parser.add_argument('--tiles', default=str(DEFAULT_TILES))
+    parser.add_argument('--tiles',
+                        help='tile folder (default: beside --dest when it ends in banana/neroli)')
     parser.add_argument('--version')
     parser.add_argument('--skip-driver-check', action='store_true',
                         help='skip the kernel/module compatibility check (tests only)')
@@ -261,12 +406,24 @@ def main(argv: list[str]) -> int:
                         help='do not point the 3DS shelf at this install')
     parser.add_argument('--enable-3ds', action='store_true',
                         help='only (re)point the 3DS shelf at an installed runtime')
-    parser.add_argument('--systems-conf', default=str(DEFAULT_SYSTEMS))
+    parser.add_argument('--remove-3ds', action='store_true',
+                        help='undo the 3DS shelf reference and listing pictures (Store remove)')
+    parser.add_argument('--systems-conf',
+                        help='systems.conf (default: beside --dest when it ends in banana/neroli)')
     args = parser.parse_args(argv)
-    systems = Path(args.systems_conf)
+    dest = Path(args.dest)
+    tiles, systems = support_paths(dest)
+    if args.tiles:
+        tiles = Path(args.tiles)
+    if args.systems_conf:
+        systems = Path(args.systems_conf)
     try:
+        if args.remove_3ds:
+            result = remove_3ds(dest, systems, tiles)
+            print(json.dumps(result, indent=2, sort_keys=True))
+            return 0
         if args.enable_3ds:
-            result = enable_3ds(Path(args.dest), systems)
+            result = enable_3ds(dest, systems)
             print(json.dumps(result, indent=2, sort_keys=True))
             return 0
     except (OSError, RuntimeError) as exc:
@@ -274,8 +431,7 @@ def main(argv: list[str]) -> int:
         return 1
     source = Path(args.setup).resolve() if args.setup else Path(__file__).resolve().parent.parent.parent
     try:
-        dest = Path(args.dest)
-        result = install(source, dest, Path(args.tiles), args.version,
+        result = install(source, dest, tiles, args.version,
                          args.skip_driver_check, not args.no_3ds, systems)
     except (OSError, RuntimeError) as exc:
         print(json.dumps({'error': str(exc)}, indent=2))
