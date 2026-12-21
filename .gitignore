@@ -1,0 +1,31 @@
+# build outputs, vendored toolchain and upstream source
+build/
+dist/
+.work/
+output/vulkan-feasibility/deploy/
+output/vulkan-feasibility/hostroot/
+output/vulkan-feasibility/staging/
+output/vulkan-feasibility/toolchain/
+output/vulkan-feasibility/native-tools/
+
+# user data, ROMs, backups
+.roms-staging/
+artifacts/backup-*/
+
+# validation evidence is local only (screenshots, dumps, backups)
+artifacts/
+
+# debug dumps, logs, generated font assets
+*.log
+.work/fonts/
+__pycache__/
+*.pyc
+
+# rename tools and the pre-rewrite backup (local only)
+.work/backup/
+.work/tools/
+
+# local-only research, planning and vendor Mali driver packages
+research/
+openspec/
+output/vendor-gpu/

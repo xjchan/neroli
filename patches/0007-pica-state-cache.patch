@@ -1,0 +1,89 @@
+--- a/src/video_core/pica/pica_core.h
++++ b/src/video_core/pica/pica_core.h
+@@ -682,6 +682,15 @@
+     RegsLcd regs_lcd{};
+     Regs regs{};
+     DirtyRegs dirty_regs{};
++    // The state hash is the same until a state register or shader changes; a run of
++    // draws with unchanged state can reuse it.  Epoch bumps on every write.
++    struct TwinStateCache {
++        u64 epoch{};
++        u64 value{};
++        bool valid{};
++    };
++    TwinStateCache twin_state_cache[3]{};
++    u64 twin_state_epoch{};
+     GeometryShaderUnit gs_unit;
+     ShaderSetup vs_setup;
+     ShaderSetup gs_setup;
+--- a/src/video_core/pica/pica_core.cpp
++++ b/src/video_core/pica/pica_core.cpp
+@@ -223,6 +223,7 @@
+ PicaCore::~PicaCore() = default;
+ 
+ void PicaCore::InitializeRegs() {
++    ++twin_state_epoch;
+     // Values initialized by GSP
+     regs.internal.irq_autostop = 1;
+     regs.internal.irq_mask = 0xFFFFFFF0;
+@@ -595,6 +596,20 @@
+ }
+ 
+ u64 PicaCore::TwinState(bool clears, bool light_vectors) {
++    static const bool cache_enabled = std::getenv("NEROLI_PICA_STATE_CACHE") != nullptr;
++    const int cache_slot = clears ? 0 : light_vectors ? 1 : 2;
++    if (cache_enabled) {
++        const TwinStateCache& cached = twin_state_cache[cache_slot];
++        if (cached.valid && cached.epoch == twin_state_epoch) {
++            return cached.value;
++        }
++    }
++    auto finish = [&](u64 value) {
++        if (cache_enabled) {
++            twin_state_cache[cache_slot] = TwinStateCache{twin_state_epoch, value, true};
++        }
++        return value;
++    };
+     const auto& array = regs.internal.reg_array;
+     u64 state = clears ? 1 : light_vectors ? 2 : 3;
+     ForTwinRegisters(
+@@ -608,13 +623,13 @@
+         state = Common::HashCombine(state, Common::ComputeHash64(fog.lut.data(), sizeof(fog.lut)));
+     }
+     if (clears) {
+-        return state;
++        return finish(state);
+     }
+     state = Common::HashCombine(state, RunnableHash(vs_setup, regs.internal.vs.main_offset));
+     if (regs.internal.pipeline.use_gs != PipelineRegs::UseGS::No) {
+         state = Common::HashCombine(state, RunnableHash(gs_setup, regs.internal.gs.main_offset));
+     }
+-    return state;
++    return finish(state);
+ }
+ 
+ u64 PicaCore::RunnableHash(ShaderSetup& setup, u32 main) {
+@@ -2192,6 +2207,7 @@
+     regs.internal.reg_array[id] =
+         (regs.internal.reg_array[id] & ~write_mask) | (values[count - 1] & write_mask);
+     dirty_regs.Set(id);
++    ++twin_state_epoch;
+ 
+     if (reg_impl_flags_lut[id].SupportsBatch()) {
+         // If the register supports batch then call the handler.
+@@ -2256,6 +2272,7 @@
+                     batch_dst[i] = (batch_dst[i] & ~write_mask) | (batch_src[i] & write_mask);
+                 }
+                 dirty_regs.SetRange(reg, batch_count);
++                ++twin_state_epoch;
+             }
+             offset += batch_count;
+         }
+@@ -2294,6 +2311,7 @@
+         FlushSoftwareBatch();
+     }
+     regs.internal.reg_array[id] = new_value;
++    ++twin_state_epoch;
+ 
+     if (debug_context) [[unlikely]] {
+         // Track register write.

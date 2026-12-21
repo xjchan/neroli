@@ -1,0 +1,108 @@
+--- a/src/common/hitch_tracker.h
++++ b/src/common/hitch_tracker.h
+@@ -33,6 +33,8 @@
+     GpuEmulation,     ///< Emulating GPU commands
+     PicaDecode,       ///< Walking a Pica command list and applying non-draw commands
+     DrawSetup,        ///< Deciding and setting up one draw (facts, work rules, state)
++    DrawRules,        ///< Work rules and the draw facts they ask for
++    DrawState,        ///< Per-draw state decisions other than the work rules
+     VertexShading,    ///< Shading vertices on the CPU for a draw that cannot use the GPU path
+     RasterizerSubmit, ///< Handing a draw to the host rasterizer and recording its commands
+     GspHle,           ///< GSP service overhead around GPU command submission
+--- a/src/common/hitch_tracker.cpp
++++ b/src/common/hitch_tracker.cpp
+@@ -70,18 +70,18 @@
+ }
+ 
+ constexpr std::array<const char*, NUM_CATEGORIES> CATEGORY_NAMES{
+-    "cpu",        "gpu emu",    "pica decode", "draw setup",  "vertex shade",
+-    "raster submit", "gsp hle", "textures",    "shaders",     "compose",
+-    "readback",   "gpu wait",   "gpu late",    "render thr",  "present queue",
+-    "sleep",      "oversleep",  "off cpu",
++    "cpu",        "gpu emu",    "pica decode", "draw setup",  "draw rules",
++    "draw state", "vertex shade", "raster submit", "gsp hle",  "textures",
++    "shaders",    "compose",    "readback",    "gpu wait",    "gpu late",
++    "render thr", "present queue", "sleep",    "oversleep",   "off cpu",
+ };
+ 
+ constexpr std::array<const char*, NUM_CAUSES> CAUSE_NAMES{
+-    "emulated cpu",   "gpu emulation", "pica decode",   "draw setup",      "vertex shading",
+-    "rasterizer submit", "gsp hle",    "texture upload", "shader compile", "screen compose",
+-    "gpu readback",   "gpu wait",      "gpu behind",    "render thread",   "present queue",
+-    "sleep",          "oversleep",     "off cpu",       "game frame time", "pipeline compile",
+-    "image replaced", "shown late",    "unknown",
++    "emulated cpu",   "gpu emulation", "pica decode",   "draw setup",      "draw rules",
++    "draw state",     "vertex shading", "rasterizer submit", "gsp hle",     "texture upload",
++    "shader compile", "screen compose", "gpu readback", "gpu wait",        "gpu behind",
++    "render thread",  "present queue", "sleep",         "oversleep",       "off cpu",
++    "game frame time", "pipeline compile", "image replaced", "shown late",  "unknown",
+ };
+ 
+ constexpr std::size_t Index(Category category) {
+--- a/src/video_core/pica/pica_core.cpp
++++ b/src/video_core/pica/pica_core.cpp
+@@ -2643,18 +2643,24 @@
+ 
+     // The scales for a top screen shown at another shape than the console's. Draws shaded here
+     // that wait to be drawn together go out with the scales they were given.
+-    if (const WideScales scales = DecideWideScales(is_indexed); scales != wide_scales) {
+-        FlushSoftwareBatch();
+-        wide_scales = scales;
++    {
++        CITRA_HITCH_SCOPE(DrawState);
++        if (const WideScales scales = DecideWideScales(is_indexed); scales != wide_scales) {
++            FlushSoftwareBatch();
++            wide_scales = scales;
++        }
+     }
+ 
+     // A draw that need not be made is left out: one whose result nobody sees, one that only
+     // makes over again what is there (VideoCore::WorkRules). The registers were written as
+     // usual.
+     Facts facts{*this, is_indexed, false};
+-    if (work_rules != nullptr && work_rules->LeavesOutDraw(facts)) {
+-        CITRA_FRAME_DUMP("draw left out: {}", work_rules->LastWhy());
+-        return;
++    {
++        CITRA_HITCH_SCOPE(DrawRules);
++        if (work_rules != nullptr && work_rules->LeavesOutDraw(facts)) {
++            CITRA_FRAME_DUMP("draw left out: {}", work_rules->LastWhy());
++            return;
++        }
+     }
+ 
+     // Track vertex in the debug recorder.
+--- a/src/video_core/work_rules.cpp
++++ b/src/video_core/work_rules.cpp
+@@ -4,6 +4,7 @@
+ 
+ #include <algorithm>
+ #include <chrono>
++#include <cstdlib>
+ #include <fmt/format.h>
+ #include "common/logging/log.h"
+ #include "video_core/work_rules.h"
+@@ -113,10 +114,13 @@
+         clock_ns = least;
+     }
+ 
+-#ifdef CITRA_ENABLE_TRACE_MARKERS
+     // What each rule left out and what asking it cost, the same way for all of them: this
+     // is what coverage is checked by, game by game, after a rule was changed or added
+-    if (frames - frames_reported < REPORT_FRAMES) {
++    bool log_report = frames - frames_reported >= REPORT_FRAMES;
++#ifndef CITRA_ENABLE_TRACE_MARKERS
++    log_report = log_report && std::getenv("NEROLI_WORK_RULES_LOG") != nullptr;
++#endif
++    if (!log_report) {
+         return;
+     }
+     const double per = static_cast<double>(frames - frames_reported);
+@@ -140,7 +144,6 @@
+     frames_reported = frames;
+     seen = Counts{};
+     left_out = Counts{};
+-#endif
+ }
+ 
+ std::string WorkRules::TakeLeftOutText(u32 vblanks) {

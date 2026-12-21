@@ -1,0 +1,12 @@
+--- a/src/video_core/gpu.cpp
++++ b/src/video_core/gpu.cpp
+@@ -152,7 +152,8 @@
+     return Settings::GetWorkingGraphicsAPI() != Settings::GraphicsAPI::OpenGL &&
+            (Common::TraceMarkers::Experiments2() & Common::TraceMarkers::LegacyGpuDecoding) == 0;
+ #else
+-    return false;
++    // The decoder has run on Android arm64; elsewhere it is opt-in until it has been tried.
++    return std::getenv("NEROLI_GPU_DECODER") != nullptr;
+ #endif
+ }
+ 

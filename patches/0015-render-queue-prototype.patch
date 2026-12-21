@@ -1,0 +1,177 @@
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -5,8 +5,12 @@
+ #include <atomic>
+ #include <chrono>
+ #include <cmath>
++#include <condition_variable>
+ #include <cstdlib>
++#include <deque>
+ #include <memory>
++#include <mutex>
++#include <thread>
+ #include "common/alignment.h"
+ #include "common/data_cache.h"
+ #include "common/hash.h"
+@@ -68,11 +72,107 @@
+     u64 expected_regs{};
+     u64 expected_pipeline{};
+     u64 copy_ns{};
++    u64 seq{};
+ };
+ std::atomic<u64> g_snapshot_jobs{};
+ std::atomic<u64> g_snapshot_mismatches{};
+ std::atomic<u64> g_snapshot_copy_ns{};
+ std::atomic<u64> g_snapshot_hash_ns{};
++std::atomic<u64> g_snapshot_order_mismatches{};
++
++void ValidateSnapshot(const DrawSnapshotJob& job) {
++    const auto hash_start = std::chrono::steady_clock::now();
++    const u64 regs_hash = Common::ComputeHash64(&job.regs, sizeof(job.regs));
++    const u64 pipeline_hash =
++        Common::ComputeHash64(&job.pipeline_info.state, sizeof(job.pipeline_info.state));
++    const u64 hash_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
++                            std::chrono::steady_clock::now() - hash_start)
++                            .count();
++    const u64 jobs = ++g_snapshot_jobs;
++    g_snapshot_copy_ns += job.copy_ns;
++    g_snapshot_hash_ns += hash_ns;
++    if (regs_hash != job.expected_regs || pipeline_hash != job.expected_pipeline) {
++        ++g_snapshot_mismatches;
++        LOG_ERROR(Render_Vulkan,
++                  "Snapshot mismatch: regs {:016X}/{:016X}, pipeline {:016X}/{:016X}", regs_hash,
++                  job.expected_regs, pipeline_hash, job.expected_pipeline);
++    }
++    if (jobs % 1000 == 0) {
++        LOG_INFO(Render_Vulkan,
++                 "Snapshot audit 1000 draws: copy {:.3f} ms, hash {:.3f} ms, mismatches {}, "
++                 "order mismatches {}",
++                 static_cast<double>(g_snapshot_copy_ns.load()) / jobs / 1.e6,
++                 static_cast<double>(g_snapshot_hash_ns.load()) / jobs / 1.e6,
++                 g_snapshot_mismatches.load(), g_snapshot_order_mismatches.load());
++    }
++}
++
++class RenderQueue {
++public:
++    RenderQueue() : worker([this] { Run(); }) {}
++
++    ~RenderQueue() {
++        {
++            std::lock_guard lock{mutex};
++            stopping = true;
++        }
++        not_empty.notify_all();
++        if (worker.joinable()) {
++            worker.join();
++        }
++    }
++
++    void Submit(DrawSnapshotJob&& job) {
++        std::unique_lock lock{mutex};
++        not_full.wait(lock, [this] { return queue.size() < CAPACITY; });
++        queue.push_back(std::move(job));
++        lock.unlock();
++        not_empty.notify_one();
++    }
++
++private:
++    static constexpr std::size_t CAPACITY = 64;
++
++    void Run() {
++        u64 expected_seq = 1;
++        for (;;) {
++            std::unique_lock lock{mutex};
++            not_empty.wait(lock, [this] { return stopping || !queue.empty(); });
++            if (stopping && queue.empty()) {
++                return;
++            }
++            auto job = std::move(queue.front());
++            queue.pop_front();
++            lock.unlock();
++            not_full.notify_one();
++            if (job.seq != expected_seq) {
++                ++g_snapshot_order_mismatches;
++            }
++            expected_seq = job.seq + 1;
++            ValidateSnapshot(job);
++        }
++    }
++
++    std::thread worker;
++    std::mutex mutex;
++    std::condition_variable not_empty;
++    std::condition_variable not_full;
++    std::deque<DrawSnapshotJob> queue;
++    bool stopping{false};
++};
++
++std::unique_ptr<RenderQueue> g_render_queue;
++u64 g_snapshot_seq{};
++
++void StartRenderQueue() {
++    if (std::getenv("NEROLI_RENDER_QUEUE")) {
++        g_render_queue = std::make_unique<RenderQueue>();
++    }
++}
++
++void StopRenderQueue() {
++    g_render_queue.reset();
++}
+ const bool g_draw_audit_on = std::getenv("NEROLI_DRAW_AUDIT") != nullptr;
+ 
+ double AuditMs(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+@@ -269,9 +369,12 @@
+     update_queue.AddStorageImage(utility_set, 0, null_surface_storage_view);
+     update_queue.AddImageSampler(utility_set, 1, 0, null_surface_view, null_sampler.Handle());
+     update_queue.Flush();
++    StartRenderQueue();
+ }
+ 
+-RasterizerVulkan::~RasterizerVulkan() = default;
++RasterizerVulkan::~RasterizerVulkan() {
++    StopRenderQueue();
++}
+ 
+ void RasterizerVulkan::TickFrame() {
+     // The cache frees what the GPU is done with, going by how far its submissions got. That
+@@ -1269,33 +1372,12 @@
+         job->copy_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                            std::chrono::steady_clock::now() - copy_start)
+                            .count();
+-        scheduler.Record([job](vk::CommandBuffer) {
+-            const auto hash_start = std::chrono::steady_clock::now();
+-            const u64 regs_hash = Common::ComputeHash64(&job->regs, sizeof(job->regs));
+-            const u64 pipeline_hash = Common::ComputeHash64(
+-                &job->pipeline_info.state, sizeof(job->pipeline_info.state));
+-            const u64 hash_ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+-                                    std::chrono::steady_clock::now() - hash_start)
+-                                    .count();
+-            const u64 jobs = ++g_snapshot_jobs;
+-            g_snapshot_copy_ns += job->copy_ns;
+-            g_snapshot_hash_ns += hash_ns;
+-            if (regs_hash != job->expected_regs || pipeline_hash != job->expected_pipeline) {
+-                ++g_snapshot_mismatches;
+-                LOG_ERROR(Render_Vulkan,
+-                          "Snapshot mismatch: regs {:016X}/{:016X}, pipeline {:016X}/{:016X}",
+-                          regs_hash, job->expected_regs, pipeline_hash,
+-                          job->expected_pipeline);
+-            }
+-            if (jobs % 1000 == 0) {
+-                LOG_INFO(Render_Vulkan,
+-                         "Snapshot audit 1000 draws: copy {:.3f} ms, hash {:.3f} ms, "
+-                         "mismatches {}",
+-                         static_cast<double>(g_snapshot_copy_ns.load()) / jobs / 1.e6,
+-                         static_cast<double>(g_snapshot_hash_ns.load()) / jobs / 1.e6,
+-                         g_snapshot_mismatches.load());
+-            }
+-        });
++        job->seq = ++g_snapshot_seq;
++        if (g_render_queue) {
++            g_render_queue->Submit(std::move(*job));
++        } else {
++            scheduler.Record([job](vk::CommandBuffer) { ValidateSnapshot(*job); });
++        }
+     }
+ 
+     CITRA_FRAME_DUMP_GPU_TIME_OF_DRAW(scheduler);

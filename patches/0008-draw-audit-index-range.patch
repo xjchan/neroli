@@ -1,0 +1,155 @@
+--- a/src/video_core/renderer_vulkan/vk_rasterizer.cpp
++++ b/src/video_core/renderer_vulkan/vk_rasterizer.cpp
+@@ -2,7 +2,9 @@
+ // Licensed under GPLv3 or any later version
+ // Refer to the LICENSE.txt file included.
+ 
++#include <chrono>
+ #include <cmath>
++#include <cstdlib>
+ #include "common/alignment.h"
+ #include "common/data_cache.h"
+ #include "common/hitch_tracker.h"
+@@ -33,6 +35,55 @@
+ 
+ MICROPROFILE_DEFINE(Vulkan_VS, "Vulkan", "Vertex Shader Setup", MP_RGB(192, 128, 128));
+ 
++namespace {
++struct DrawAudit {
++    u64 draws{};
++    u64 site_hits{};
++    u64 index_hits{};
++    u64 scans{};
++    u64 invalid{};
++    u64 vs_fail{};
++    u64 gs_fail{};
++    u64 pipeline_fail{};
++    double lookup_ms{};
++    double scan_ms{};
++    double vertex_ms{};
++    double shader_ms{};
++    double draw_ms{};
++};
++DrawAudit g_draw_audit;
++std::chrono::steady_clock::time_point g_draw_audit_last;
++const bool g_draw_audit_on = std::getenv("NEROLI_DRAW_AUDIT") != nullptr;
++
++double AuditMs(std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
++    return std::chrono::duration<double, std::milli>(b - a).count();
++}
++
++void MaybeLogDrawAudit() {
++    if (!g_draw_audit_on || g_draw_audit.draws == 0) return;
++    const auto now = std::chrono::steady_clock::now();
++    if (g_draw_audit_last.time_since_epoch().count() == 0) {
++        g_draw_audit_last = now;
++        return;
++    }
++    if (now - g_draw_audit_last < std::chrono::seconds(10)) return;
++    const double n = static_cast<double>(g_draw_audit.draws);
++    LOG_INFO(Render_Vulkan,
++             "Draw audit 10s: {} draws, site hit {:.1f}%, index hit {:.1f}%, scan {:.1f}%, "
++             "invalid {:.1f}%, vs fail {:.1f}%, gs fail {:.1f}%, pipeline fail {:.1f}%; "
++             "lookup {:.3f} ms, scan {:.3f}, vertex array {:.3f}, shaders {:.3f}, draw {:.3f} "
++             "ms a draw",
++             g_draw_audit.draws, 100.0 * g_draw_audit.site_hits / n,
++             100.0 * g_draw_audit.index_hits / n, 100.0 * g_draw_audit.scans / n,
++             100.0 * g_draw_audit.invalid / n, 100.0 * g_draw_audit.vs_fail / n,
++             100.0 * g_draw_audit.gs_fail / n, 100.0 * g_draw_audit.pipeline_fail / n,
++             g_draw_audit.lookup_ms / n, g_draw_audit.scan_ms / n,
++             g_draw_audit.vertex_ms / n, g_draw_audit.shader_ms / n,
++             g_draw_audit.draw_ms / n);
++    g_draw_audit = DrawAudit{};
++    g_draw_audit_last = now;
++}
++} // Anonymous namespace
+ MICROPROFILE_DEFINE(Vulkan_GS, "Vulkan", "Geometry Shader Setup", MP_RGB(128, 192, 128));
+ MICROPROFILE_DEFINE(Vulkan_Drawing, "Vulkan", "Drawing", MP_RGB(128, 128, 192));
+ 
+@@ -597,6 +648,8 @@
+ }
+ 
+ bool RasterizerVulkan::AccelerateDrawBatch(bool is_indexed) {
++    MaybeLogDrawAudit();
++    if (g_draw_audit_on) ++g_draw_audit.draws;
+     if (regs.pipeline.use_gs != Pica::PipelineRegs::UseGS::No) {
+         if (regs.pipeline.gs_config.mode != Pica::PipelineRegs::GSMode::Point) {
+             return false;
+@@ -616,7 +669,9 @@
+ 
+     // Vertex data setup might involve scheduler flushes so perform it
+     // early to avoid invalidating our state in the middle of the draw.
++    const auto audit_t0 = std::chrono::steady_clock::now();
+     LookUpDrawSite();
++    if (g_draw_audit_on && site_matches) ++g_draw_audit.site_hits;
+ 
+     // The range of the indices is worked out by reading them all. A draw in a state seen
+     // before, whose indices were read in place then and have not been written since (the
+@@ -636,30 +691,49 @@
+         }
+     }
+     if (scan) {
++        if (g_draw_audit_on) ++g_draw_audit.scans;
++        const auto audit_s0 = std::chrono::steady_clock::now();
+         reading_draw_data = true;
+         vertex_info = AnalyzeVertexArray(is_indexed, instance.GetMinVertexStrideAlignment());
+         reading_draw_data = false;
++        if (g_draw_audit_on) g_draw_audit.scan_ms += AuditMs(audit_s0, std::chrono::steady_clock::now());
+         if (site) {
+-            site->has_index_range = false;
++            site->has_index_range = true;
++            site->index_generation = in_place_data.Generation();
+             site->index_min = vertex_info.vs_input_index_min;
+             site->index_max = vertex_info.vs_input_index_max;
+         }
+     }
++    if (!scan && g_draw_audit_on) ++g_draw_audit.index_hits;
++    if (g_draw_audit_on) g_draw_audit.lookup_ms += AuditMs(audit_t0, std::chrono::steady_clock::now());
+     if (vertex_info.Invalid()) {
++        if (g_draw_audit_on) ++g_draw_audit.invalid;
+         // Do not draw anything if the vertex array is invalid.
+         site = nullptr;
+         site_matches = false;
+         return true;
+     }
++    const auto audit_v0 = std::chrono::steady_clock::now();
+     SetupVertexArray();
++    if (g_draw_audit_on) g_draw_audit.vertex_ms += AuditMs(audit_v0, std::chrono::steady_clock::now());
+ 
+-    if (!SetupVertexShader() || !SetupGeometryShader()) {
++    const auto audit_sh0 = std::chrono::steady_clock::now();
++    const bool vs_ok = SetupVertexShader();
++    const bool gs_ok = vs_ok && SetupGeometryShader();
++    if (g_draw_audit_on) {
++        g_draw_audit.shader_ms += AuditMs(audit_sh0, std::chrono::steady_clock::now());
++        if (!vs_ok) ++g_draw_audit.vs_fail;
++        if (!gs_ok) ++g_draw_audit.gs_fail;
++    }
++    if (!vs_ok || !gs_ok) {
+         site = nullptr;
+         site_matches = false;
+         return false;
+     }
+ 
++    const auto audit_d0 = std::chrono::steady_clock::now();
+     const bool drawn = Draw(true, is_indexed);
++    if (g_draw_audit_on) g_draw_audit.draw_ms += AuditMs(audit_d0, std::chrono::steady_clock::now());
+     site = nullptr;
+     site_matches = false;
+     return drawn;
+@@ -676,6 +750,7 @@
+     // be missed.
+     const u32 vertices = regs.pipeline.num_vertices;
+     if (!pipeline_cache.BindPipeline(pipeline_info, !async_shaders, vertices)) {
++        if (g_draw_audit_on) ++g_draw_audit.pipeline_fail;
+         if (vertices > 6 || !SmallDrawMustShow(is_indexed)) {
+             return true;
+         }
+@@ -691,6 +766,7 @@
+             return false;
+         }
+         if (!pipeline_cache.BindPipeline(pipeline_info, true, vertices)) {
++            if (g_draw_audit_on) ++g_draw_audit.pipeline_fail;
+             return true;
+         }
+     }

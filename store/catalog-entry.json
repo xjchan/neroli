@@ -1,0 +1,53 @@
+{
+  "id": "neroli",
+  "name": "Neroli",
+  "tile": "Neroli",
+  "kind": "app",
+  "developer": "Neroli",
+  "genre": "Emulator",
+  "players": "1",
+  "releasedate": "20261211T000000",
+  "accent": "#e0a526",
+  "summary": "Neroli: Nintendo 3DS games on both screens through the Mali Vulkan driver bundled with the app.",
+  "description": "Neroli is a 3DS emulator frontend built on the Azahar core with its Vulkan renderer: the game runs on the top screen with the touch screen below, through ARM's Mali Vulkan driver instead of the system's Panfrost. Put games in roms/3ds on the card. While a game runs the app takes the GPU away from Panfrost and gives it back when you quit; the package carries both the self-built Mali kernel module and the Mali userspace driver it needs, so no separate EasyCast install is required. After a BananaOS update that changes the kernel the app refuses to start until it gets a module built for the new kernel. Saves and settings stay in banana/neroli/userdata, also when the app is removed. Made for BananaOS; the bundled Mali userspace driver is ARM's own and is redistributed under the Mali EULA.",
+  "icon": "apps/neroli/icon.png",
+  "screenshots": [
+    "apps/neroli/screen.png"
+  ],
+  "devices": [
+    "rgds",
+    "rgds-plus"
+  ],
+  "requires": {
+    "bananaos": "0.6.0"
+  },
+  "package": {
+    "root": ".",
+    "dest": "/storage/banana/neroli",
+    "check": "current",
+    "keep": [
+      "userdata"
+    ],
+    "version_file": "current",
+    "version_match": "([0-9][0-9.]*)",
+    "setup": [
+      "python3",
+      "{package}/runtime/{version}/neroli_update.py",
+      "--setup",
+      "{package}",
+      "--dest",
+      "{dest}"
+    ],
+    "setup_env": {}
+  },
+  "menu": {
+    "system": "neroli",
+    "folder": "/storage/.config/rocknixds/apps/neroli",
+    "entry": "Neroli.sh",
+    "ports": false,
+    "media": {
+      "image": "icon.png",
+      "thumbnail": "screen.png"
+    }
+  }
+}

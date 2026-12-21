@@ -1,0 +1,33 @@
+EasyCast 0.3.1 (https://github.com/artmanul7/easycast)
+
+Flycast2.7 and EasyCast changes: GNU GPL v2 or later; see Flycast-GPL-2.0.txt.
+Base authors: flyinghead and Flycast contributors; see the supplied exact source
+tree for notices and licences of bundled dependencies. This distribution does
+not claim authorship of Flycast or its built-in REIOS BIOS implementation.
+EasyCast packaging/installer/runtime Python scripts: GPL v2 or later.
+
+SDL2.32.10 with BananaLinux and Vulkan display patches: zlib licence;
+see SDL2-LICENSE.txt and the supplied patched SDL source.
+BananaLinux patches: https://github.com/JorreFog/BananaLinux
+
+Vulkan loader1.4.359: KhronosGroup and contributors, principally Apache2.0
+with more permissive exceptions. See Vulkan-Loader-LICENSE.txt.
+https://github.com/KhronosGroup/Vulkan-Loader/tree/v1.4.359
+
+Mali g29p1 binary userspace driver: Arm and licensors; see Mali-EULA.txt.
+The binary is kept unchanged (SHA256 recorded in the package manifest).
+ROCKNIX distribution/20261101/RK3566 supplied the runtime components.
+https://github.com/ROCKNIX/libmali (Rockchip libmali mirror)
+The libmali hook source has Rockchip GPL v2-or-later notices; see source archive.
+
+mali_kbase module: GPL-2.0, matching source and build inputs accompany release.
+https://github.com/ROCKNIX/mali_kbase/commit/39da994bb6fc8819e5e8c1873907dd21d17e53c1
+Linux7.2.7 / BananaOS0.5.2.2 kernel is provided by the user's operating system;
+this installer does not distribute or install a replacement system kernel.
+
+libcurl, glibc, libstdc++, libdrm, ALSA, SDL_ttf and other OS components are
+provided by BananaOS and are not overwritten by this package.
+
+Games, original Dreamcast BIOS images, personal VMUs and savestates are excluded.
+Sources: Flycast + EasyCast changes: https://github.com/artmanul7/easycast/tree/easycast ;
+SDL, mali_kbase, libmali hook: easycast-0.3.1-gpl-sources.tar.gz (release assets).

@@ -1,0 +1,15 @@
+From: Azahar Vulkan app workspace
+Subject: [PATCH] renderer_vulkan: a 64 MiB upload buffer for the handheld
+
+Upstream's 512 MiB texture upload buffer is clamped to half the driver's
+memory heap, which on the RG DS is 512 MiB of the 3 GB: the core's RSS was
+~1 GB at 400x480.  64 MiB is still a large streaming ring for this
+resolution; the app's RSS fell to ~536 MB and the buffer's allocation at start
+from 1.44 s to 1.25 s.
+
+--- a/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
++++ b/src/video_core/renderer_vulkan/vk_texture_runtime.cpp
+@@ -224,5 +224,5 @@
+-constexpr u64 UPLOAD_BUFFER_SIZE = 512_MiB;
++constexpr u64 UPLOAD_BUFFER_SIZE = 64_MiB;  /* RG DS: 400x480 needs a fraction of upstream's 512 MiB */
+ constexpr u64 DOWNLOAD_BUFFER_SIZE = 16_MiB;
