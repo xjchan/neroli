@@ -12,11 +12,12 @@
 #
 # Env: GAME, DRIVER (NEROLI_DRIVER override), WAIT (seconds).
 #      NEROLI_CORE_CANDIDATE, NEROLI_READ_CLEAR_WRITTEN, VKTEST_FRAMES,
+#      NEROLI_TARGET_SCALE_CAP, NEROLI_LATE_GPU_COMPLETION,
 #      VK_KMS_TRACE / VK_KMS_TRACE_FROM, NEROLI_LOAD_STATE, PAD_MODE / PAD_SECONDS
 #      and QUIT_MODE are forwarded to the app.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEVICE=${DEVICE:-root@192.168.1.121}
+DEVICE=${DEVICE:-root@192.168.5.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 GAME=${GAME:-/data/roms/3ds/mario land.dec.3ds}
 WAIT=${WAIT:-120}
@@ -32,7 +33,14 @@ if [ -x "$PAD" ]; then
 fi
 
 shq() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\''/g")"; }
-REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") VK_KMS_DUMP=$(shq "${VK_KMS_DUMP:-}") VK_KMS_DUMP_AT=$(shq "${VK_KMS_DUMP_AT:-}") NEROLI_CORE_CANDIDATE=$(shq "${NEROLI_CORE_CANDIDATE:-}") NEROLI_READ_CLEAR_WRITTEN=$(shq "${NEROLI_READ_CLEAR_WRITTEN:-}") VKTEST_FRAMES=$(shq "${VKTEST_FRAMES:-}") VK_KMS_TRACE=$(shq "${VK_KMS_TRACE:-}") VK_KMS_TRACE_FROM=$(shq "${VK_KMS_TRACE_FROM:-}") NEROLI_LOAD_STATE=$(shq "${NEROLI_LOAD_STATE:-}") PAD_MODE=$(shq "${PAD_MODE:-}") PAD_SECONDS=$(shq "${PAD_SECONDS:-45}") sh -s"
+# Several core flags are tested with getenv(...) != nullptr, so an empty value
+# still switches them on.  Only forward them when a value was really asked for.
+EXTRA=""
+for name in NEROLI_HITCHES NEROLI_TARGET_SCALE_CAP NEROLI_LATE_GPU_COMPLETION NEROLI_DRAW_AUDIT NEROLI_WORK_RULES_LOG NEROLI_READBACK_LOG NEROLI_EYE_EXPLAIN NEROLI_KEEP_REPEATED_EYE NEROLI_DMA_NOWAIT NEROLI_DECODER_PROFILE NEROLI_READBACK_DUMP AZAHAR_VK_LATE_DEPTH; do
+    eval "value=\${$name:-}"
+    [ -n "$value" ] && EXTRA="$EXTRA $name=$(shq "$value")"
+done
+REMOTE="GAME=$(shq "$GAME") VERSION=$(shq "$VERSION") WAIT=$(shq "$WAIT") DRIVER=$(shq "${DRIVER:-}") NEROLI_VERBOSE=$(shq "${NEROLI_VERBOSE:-}") QUIT_MODE=$(shq "${QUIT_MODE:-}") VK_KMS_DUMP=$(shq "${VK_KMS_DUMP:-}") VK_KMS_DUMP_AT=$(shq "${VK_KMS_DUMP_AT:-}") NEROLI_CORE_CANDIDATE=$(shq "${NEROLI_CORE_CANDIDATE:-}") NEROLI_READ_CLEAR_WRITTEN=$(shq "${NEROLI_READ_CLEAR_WRITTEN:-}") VKTEST_FRAMES=$(shq "${VKTEST_FRAMES:-}") VK_KMS_TRACE=$(shq "${VK_KMS_TRACE:-}") VK_KMS_TRACE_FROM=$(shq "${VK_KMS_TRACE_FROM:-}") NEROLI_LOAD_STATE=$(shq "${NEROLI_LOAD_STATE:-}")$EXTRA PAD_MODE=$(shq "${PAD_MODE:-}") PAD_SECONDS=$(shq "${PAD_SECONDS:-45}") sh -s"
 $SSH "$DEVICE" "$REMOTE" <<'EOF' | tee "$LOG"
 set -u
 pkill2() { for p in $(pgrep -f "$1" 2>/dev/null); do kill -9 "$p" 2>/dev/null; done; }

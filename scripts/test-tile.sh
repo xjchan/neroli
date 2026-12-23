@@ -7,7 +7,7 @@
 #   scripts/test-tile.sh [--down]
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEVICE=${DEVICE:-root@192.168.1.121}
+DEVICE=${DEVICE:-root@192.168.5.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 WAIT=${WAIT:-120}
 PADSEQ=

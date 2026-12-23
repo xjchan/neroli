@@ -88,6 +88,22 @@ Notes:
   (slightly soft).  The core finds the bottom screen's render targets from the
   display buffers the game copies each screen into (see `bottom-screen-1x.md`),
   so the setting applies to games that draw both screens into one buffer too.
+- `citra_output_resolution_cap` caps the presented output at 2x while the
+  internal resolution may be higher.  It leaves the internal render targets at
+  their configured scale and only shrinks the final image and the frontend
+  downscale blit.  It requires an app restart.
+- `citra_late_gpu_completion` makes the core tell the game a GPU command is done
+  only after the GPU has finished it, instead of snapshotting command data at
+  hand-over.  It reduces CPU stalls in CPU-bound cutscenes; where the GPU is the
+  limit it can cost time.  Vulkan/FBO path only.
+- `citra_target_scale_cap` keeps an off-screen target that is already larger than
+  its screen from growing beyond that screen's size at the current resolution
+  factor.  It never scales a target below its native size.  Vulkan only.  This is
+  target-specific: normal 240x400 targets are unaffected.
+- `citra_dynamic_resolution` lowers the top internal resolution in whole factors
+  while the GPU cannot keep up, down to 1x, and raises it again when it can. A
+  change pauses for a moment. The bottom screen keeps its explicit factor; Vulkan
+  only.
 - `app_swap_screens` puts the 3DS top screen on the other panel (by default the
   top screen is on DSI-2, the bottom on DSI-1).
 - `app_show_fps` draws the frame rate (one decimal) in the top panel's corner

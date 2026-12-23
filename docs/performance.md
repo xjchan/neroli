@@ -171,7 +171,7 @@ HITCHSUM):
 ```sh
 sh scripts/build-native.sh
 sh scripts/build-core.sh
-DEVICE=root@192.168.1.121 sh scripts/bench-mk7-2x.sh
+DEVICE=root@192.168.5.121 sh scripts/bench-mk7-2x.sh
 # resolution variants:
 TOP=1 BOT=1 DEVICE=... sh scripts/bench-mk7-2x.sh
 TOP=2 BOT=1 DEVICE=... sh scripts/bench-mk7-2x.sh

@@ -10,7 +10,7 @@ set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 VERSION=$(cat "$ROOT/app/runtime/VERSION")
 NAME=${NAME:-neroli}
-DEVICE=${DEVICE:-root@192.168.1.121}
+DEVICE=${DEVICE:-root@192.168.5.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 TAR="$ROOT/dist/$NAME-$VERSION-bananaos-aarch64.tar.gz"
 SSH="ssh -F /dev/null -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null -o ConnectTimeout=10 -i $KEY"

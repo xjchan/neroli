@@ -18,11 +18,11 @@
 # --test          run scripts/test-launcher.sh afterwards (a game must be on the
 #                 card; GAME= names it)
 #
-# Env: DEVICE (root@192.168.1.121), KEY, MALI_KBASE (the self-built module),
+# Env: DEVICE (root@192.168.5.121), KEY, MALI_KBASE (the self-built module),
 #      MALI_LIB (the Mali userspace driver input), GAME (for --test).
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEVICE=${DEVICE:-root@192.168.1.121}
+DEVICE=${DEVICE:-root@192.168.5.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 MALI_KBASE=${MALI_KBASE:-$ROOT/artifacts/mali-kbase/mali_kbase.r54p2-02eac0.7.2.7-banana.no-runtime-pm.ko}
 RESTORE=

@@ -21,7 +21,7 @@ the saves were backed up before the reinstall:
 2. Run:
 
    ```sh
-   DEVICE=root@192.168.1.121 scripts/reinstall-after-bananaos.sh \
+   DEVICE=root@192.168.5.121 scripts/reinstall-after-bananaos.sh \
        --restore artifacts/backup-20261209
    ```
 

@@ -5,13 +5,13 @@
 #   sh scripts/build-native.sh
 #   sh scripts/build-core.sh
 #
-#   DEVICE=root@192.168.1.121 sh scripts/bench-mk7-2x.sh
+#   DEVICE=root@192.168.5.121 sh scripts/bench-mk7-2x.sh
 #
 # Env: RUNS (3), FRAMES (1800), TRACE_FROM (1200), GAME, CORE, FRONTEND.
 # The device is left with its original neroli.conf, Panfrost and menu.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-DEVICE=${DEVICE:-root@192.168.1.121}
+DEVICE=${DEVICE:-root@192.168.5.121}
 KEY=${KEY:-$HOME/.ssh/id_ed25519}
 GAME=${GAME:-/data/roms/3ds/Mario Kart 7-decrypted.cci}
 RUNS=${RUNS:-3}
